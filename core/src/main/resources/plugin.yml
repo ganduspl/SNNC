@@ -1,0 +1,10 @@
+name: SNNC-Core
+version: '${version}'
+main: pl.gandus.snnc.core.CorePlugin
+api-version: '1.20'
+author: ganduspl
+description: Glowny plugin serwera SNNC
+commands:
+  snnc:
+    description: Status SNNC-Core
+    usage: /snnc

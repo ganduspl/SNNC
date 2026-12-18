@@ -1,0 +1,7 @@
+# Po zatwierdzeniu przez właściciela serwera ustaw true i wklej klucz publiczny.
+enabled: false
+public-key: ''
+# Sprawdzanie co 60 sekund; pierwsze po 5 sekundach.
+check-interval-seconds: 60
+# Sam Updater: domyślnie aktualizowany ręcznie.
+update-updater: false

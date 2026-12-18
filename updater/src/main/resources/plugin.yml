@@ -1,0 +1,14 @@
+name: SNNC-Updater
+version: '${version}'
+main: pl.gandus.snnc.update.UpdaterPlugin
+api-version: '1.20'
+author: ganduspl
+softdepend: [SNNC-Core]
+commands:
+  snncupdate:
+    description: Zarzadzanie podpisanymi aktualizacjami SNNC
+    usage: /snncupdate <status|check|pause|resume|rollback|cancel|reload>
+    permission: snnc.update.admin
+permissions:
+  snnc.update.admin:
+    default: op

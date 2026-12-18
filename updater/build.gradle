@@ -1,0 +1,9 @@
+jar { archiveFileName = 'SNNC-Updater.jar' }
+tasks.register('securityTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'pl.gandus.snnc.update.SecurityTest'
+}
+check.dependsOn securityTest
+test.enabled = false // Testy bez zewnętrznego frameworka; securityTest uruchamia się także przy test.
+test.dependsOn securityTest

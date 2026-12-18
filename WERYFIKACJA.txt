@@ -1,0 +1,55 @@
+SNNC 1.0.0 — raport weryfikacji
+Gradle Wrapper 8.14.3: oryginalny JAR z Gradle; weryfikacja SHA-256 zgodna z oficjalnym checksum.
+Dystrybucja Gradle 8.14.3: SHA-256 zgodna z oficjalnym checksum, Wrapper uruchomiony.
+JDK 21 (Azul 21.0.8), --release 17. Oba JAR-y: classfile major 61.
+Paper API: rzeczywisty artefakt 1.20.1-R0.1-20230921.165944-178.
+Kompilacja standardowa z sieci: JVM w środowisku testowym nie mogła połączyć się z Maven Central / Paper.
+Kompilacja zweryfikowana przez oryginalny Wrapper z tymczasowym skryptem init Gradle, który podstawił lokalne, pobrane przez curl biblioteki (Paper API oraz zależności wystarczające do kompilacji). Skrypt init nie jest potrzebny ani dołączony do projektu użytkownika.
+Testy: 23/23, bez frameworka (zadanie securityTest). Testy symulują restart na plikach; nie uruchamiano rzeczywistego serwera Paper, nie uruchamiano workflow GitHub na zdalnym repozytorium i nie testowano połączenia aktualizatora z realnym podpisanym wydaniem.
+Dodatkowo: GenerateKeys.java -> sign-release.sh (OpenSSL Ed25519) -> VerifyRelease.java: poprawny podpis i oba hashe przeszły. Zmieniony JAR odrzucony. Klucze testowe usunięto.
+Ostrzeżenia: kompilator zgłosił użycie przestarzałych metod API Bukkit (zgodne z Paper 1.20.1); Gradle ostrzega o przyszłej niezgodności z Gradle 9; projekt przypięty do 8.14.3.
+
+SHA-256 przygotowanych JAR-ów:
+ea0b6f116d389397f30d8240c9c2983ef06f20ea6c921097fc6c9789d7d853e4  gotowe-pluginy/SNNC-Core.jar
+244c797484a5c9291d6deb537faae98684a1ab0c9e4867193d93005439af9a83  gotowe-pluginy/SNNC-Updater.jar
+
+Log końcowy:
+> Task :updater:securityTest
+PASS: valid Ed25519
+PASS: modified manifest
+PASS: wrong key
+PASS: modified signature
+PASS: signed malformed manifest
+PASS: modified JAR
+PASS: numeric versions
+PASS: no downgrade or repeat
+PASS: invalid versions
+PASS: bad hash not staged
+PASS: no staged file after rejection
+PASS: running jar unchanged
+PASS: backup exact bytes
+PASS: new jar staged
+PASS: pending not overwritten
+PASS: pending across restart
+PASS: successful restart simulated
+PASS: rollback queued
+PASS: cancel owned update
+PASS: foreign staged file protected
+PASS: automatic rollback queued upon simulated failure
+PASS: automatic rollback exact bytes
+PASS: tampered backup rejected
+SNNC security tests passed: 23
+
+> Task :updater:test SKIPPED
+> Task :updater:check
+> Task :updater:build
+
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 9.0.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/8.14.3/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD SUCCESSFUL in 7s
+10 actionable tasks: 10 executed
