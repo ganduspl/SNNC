@@ -28,3 +28,10 @@ tasks.register('bankTest', JavaExec) {
 }
 check.dependsOn bankTest
 test.dependsOn bankTest
+tasks.register('panelTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'pl.gandus.snnc.ui.PanelGeometryTest'
+}
+check.dependsOn panelTest
+test.dependsOn panelTest

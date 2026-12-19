@@ -91,7 +91,7 @@ public final class CreativeRental implements Listener {
     private boolean active(Player p) { return time(p)>0 && get(p,"cr_on")==1; }
     private boolean exempt(Player p) { return p.getScoreboardTags().contains(BYPASS)||p.hasPermission("snnc.creative.bypass"); }
     private boolean job(Player p) { return existing(p,"dino_praca")>0||existing(p,"dino_tryb")>0; }
-    private void tell(CommandSender p,String msg) { p.sendMessage("§b§lSNNC §fCreative §8» §r"+msg); }
+    private void tell(CommandSender p,String msg) { p.sendMessage("§b§lCreative §8» §r"+msg); }
     private void playerCheck(Player p) {
         if(!running()) throw new IllegalArgumentException("Wypożyczalnia jest wyłączona.");
         if(exempt(p)) throw new IllegalArgumentException("Masz wyjątek administracyjny. Wyłącz go, aby korzystać z wypożyczalni.");
@@ -211,7 +211,7 @@ public final class CreativeRental implements Listener {
     private void updateMenu(Player p,Menu menu) {
         if(menu.confirm)return;
         int balance=economy.balance(p),ticks=time(p);
-        menu.inventory.setItem(4,item(Material.GOLD_INGOT,"§6§lTWOJE KONTO","§7Saldo: §a"+balance+" PLN","§7Zapisany czas: §b"+RentalMath.format(ticks)));
+        menu.inventory.setItem(4,item(Material.DIAMOND,"§b§lTWOJE KONTO","§7Saldo: §a"+balance+" PLN","§7Zapisany czas: §b"+RentalMath.format(ticks)));
         String state=exempt(p)?"§eADMIN":job(p)?"§ePRACA DINO":active(p)?"§aAKTYWNY":"§7SURVIVAL / PAUZA";
         menu.inventory.setItem(13,item(Material.CLOCK,"§b§l"+RentalMath.format(ticks),state,"§7Czas odliczany tylko podczas gry.","§7Wylogowanie nie zabiera czasu."));
         Material[] materials={Material.COPPER_INGOT,Material.IRON_INGOT,Material.GOLD_INGOT,Material.EMERALD,Material.DIAMOND};
@@ -224,7 +224,7 @@ public final class CreativeRental implements Listener {
     private void open(Player p,boolean confirm) {
         if(!running())throw new IllegalArgumentException("Wypożyczalnia jest wyłączona.");
         Menu menu=new Menu(confirm);
-        menu.inventory=Bukkit.createInventory(menu,confirm?27:GUI_SIZE,confirm?"§4§lZAKOŃCZYĆ WYNAJEM?":"§8SNNC  §b§lCREATIVE");
+        menu.inventory=Bukkit.createInventory(menu,confirm?27:GUI_SIZE,confirm?"§4§lZAKOŃCZYĆ WYNAJEM?":"§b§lCreative");
         ItemStack border=item(Material.BLACK_STAINED_GLASS_PANE," ");
         for(int i=0;i<menu.inventory.getSize();i++)menu.inventory.setItem(i,border);
         if(confirm){
@@ -232,9 +232,9 @@ public final class CreativeRental implements Listener {
             menu.inventory.setItem(13,item(Material.CLOCK,"§cPozostały czas","§f"+RentalMath.format(time(p))));
             menu.inventory.setItem(15,item(Material.RED_DYE,"§cWróć do menu"));
         }else{
-            ItemStack accent=item(Material.CYAN_STAINED_GLASS_PANE," ");
+            ItemStack accent=item(Material.LIGHT_BLUE_STAINED_GLASS_PANE," ");
             for(int i:new int[]{0,1,7,8,9,17,18,26,27,35,36,37,43,44})menu.inventory.setItem(i,accent);
-            menu.inventory.setItem(28,item(Material.YELLOW_DYE,"§e§lPAUZA","§7Przejdź do Survivalu.","§7Zachowaj kupiony czas."));
+            menu.inventory.setItem(28,item(Material.LIGHT_BLUE_DYE,"§b§lPAUZA","§7Przejdź do Survivalu.","§7Zachowaj kupiony czas."));
             menu.inventory.setItem(31,item(Material.LIME_DYE,"§a§lWZNÓW","§7Przejdź do Creative.","§7Kontynuuj odliczanie."));
             menu.inventory.setItem(34,item(Material.BARRIER,"§c§lZAKOŃCZ","§7Anuluj pozostały czas.","§7Wymagane potwierdzenie."));
             menu.inventory.setItem(40,item(Material.OAK_DOOR,"§fZamknij menu","§7Nie zmienia wynajmu."));
@@ -307,12 +307,21 @@ public final class CreativeRental implements Listener {
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void interact(PlayerInteractEntityEvent e){panelClick(e);}
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void interactAt(PlayerInteractAtEntityEvent e){panelClick(e);}
+    private void refreshPanel(Entity e){
+        if(!e.isValid())return;
+        try{
+            WallPanel.refresh(e,settings.prices);
+            if(e instanceof TextDisplay text&&e.getScoreboardTags().contains(LABEL))
+                text.text(Component.text("Creative",NamedTextColor.AQUA).append(Component.text("\nKliknij, aby otworzyć",NamedTextColor.WHITE)));
+        }catch(RuntimeException ex){plugin.getLogger().log(Level.WARNING,"Nie odświeżono elementu Creative "+e.getUniqueId(),ex);}
+    }
     private void refreshPanels(){
-        for(World w:Bukkit.getWorlds())for(TextDisplay text:w.getEntitiesByClass(TextDisplay.class))WallPanel.refresh(text,settings.prices);
+        for(World w:Bukkit.getWorlds())for(Entity e:w.getEntities())if(WallPanel.own(e)||e.getScoreboardTags().contains(LABEL))refreshPanel(e);
         for(Player p:Bukkit.getOnlinePlayers())if(p.getOpenInventory().getTopInventory().getHolder() instanceof Menu menu&&!menu.confirm)updateMenu(p,menu);
     }
     @EventHandler public void entitiesLoaded(EntitiesLoadEvent event){
-        for(Entity e:event.getEntities())WallPanel.refresh(e,settings.prices);
+        List<Entity> targets=event.getEntities().stream().filter(e->WallPanel.own(e)||e.getScoreboardTags().contains(LABEL)).toList();
+        if(!targets.isEmpty())Bukkit.getScheduler().runTask(plugin,()->targets.forEach(this::refreshPanel));
     }
     private Player online(String name){Player p=Bukkit.getPlayerExact(name);if(p==null)throw new IllegalArgumentException("Gracz musi być online.");return p;}
     private Player asPlayer(CommandSender s){if(s instanceof Player p)return p;throw new IllegalArgumentException("Ta komenda wymaga gracza.");}
@@ -323,7 +332,7 @@ public final class CreativeRental implements Listener {
         p.getWorld().spawn(loc,Interaction.class,e->{e.addScoreboardTag(PANEL);e.setInteractionWidth(1f);e.setInteractionHeight(1.5f);e.setResponsive(true);});
         p.getWorld().spawn(loc.clone().add(0,1.7,0),TextDisplay.class,e->{
             e.addScoreboardTag(LABEL);e.setBillboard(Display.Billboard.CENTER);e.setSeeThrough(false);e.setShadowed(true);
-            e.text(Component.text("SNNC CREATIVE",NamedTextColor.AQUA).append(Component.text("\nKliknij, aby otworzyć",NamedTextColor.WHITE)));
+            e.text(Component.text("Creative",NamedTextColor.AQUA).append(Component.text("\nKliknij, aby otworzyć",NamedTextColor.WHITE)));
         });
         tell(p,"§aUtworzono panel w tym miejscu.");
     }

@@ -28,7 +28,7 @@ public final class TextEditor {
     public TextEditor(JavaPlugin plugin) { key = new NamespacedKey(plugin, "custom_text"); }
 
     private static void msg(CommandSender sender, String message) {
-        sender.sendMessage("§6§lSNNC §8» §r" + message);
+        sender.sendMessage("§b§lNapisy §8» §r" + message);
     }
     private static Player player(CommandSender sender) {
         if (sender instanceof Player p) return p;
@@ -110,7 +110,7 @@ public final class TextEditor {
                         entity.setBrightness(new Display.Brightness(15, 15));
                         background(entity, bg);
                     });
-                    msg(sender, "§aUtworzono napis. §7ID: §e" + id(d));
+                    msg(sender, "§aUtworzono napis. §7ID: §b" + id(d));
                 }
                 case "list" -> {
                     require(a.length == 1, "list");
@@ -169,7 +169,7 @@ public final class TextEditor {
         return true;
     }
     private static void help(CommandSender s) {
-        msg(s, "§eEdytor napisów 3D");
+        msg(s, "§bEdytor napisów 3D");
         s.sendMessage("§7/snnctext create <tlo|bez> <fixed|vertical|center> <tekst>");
         s.sendMessage("§7/snnctext list | edit <id> <tekst> | remove <id>");
         s.sendMessage("§7/snnctext scale <id> <0.1-5> | place <id>");

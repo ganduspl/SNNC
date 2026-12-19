@@ -13,6 +13,8 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import java.util.*;
+import pl.gandus.snnc.ui.PanelGeometry;
+import pl.gandus.snnc.ui.PanelStyle;
 
 final class WallPanel {
     static final String WALL="snnc_rental_wall", BUTTON="snnc_rental_wall_btn_", TEXT="snnc_rental_wall_text_",
@@ -24,24 +26,29 @@ final class WallPanel {
         return 0;
     }
     static boolean own(Entity e){return e.getScoreboardTags().contains(WALL);}
-    private static Component label(int slot,Map<Integer,Integer> prices){
+    private record Label(Component title,Component subtitle){}
+    private static Label label(int slot,Map<Integer,Integer> prices){
         if(slot<=5){int m=MINUTES[slot-1];return lines(m+" MIN",NamedTextColor.AQUA,prices.get(m)+" PLN",NamedTextColor.GREEN);}
         return switch(slot){
-            case 6->lines("KONTO",NamedTextColor.GOLD,"Saldo i czas",NamedTextColor.GRAY);
-            case 7->lines("PAUZA",NamedTextColor.YELLOW,"Survival",NamedTextColor.GRAY);
-            case 8->lines("WZNÓW",NamedTextColor.GREEN,"Creative",NamedTextColor.GRAY);
-            case 9->lines("ZAKOŃCZ",NamedTextColor.RED,"Anuluj czas",NamedTextColor.GRAY);
-            default->Component.empty();
+            case 6->lines("KONTO",NamedTextColor.AQUA,"Saldo i czas",NamedTextColor.WHITE);
+            case 7->lines("PAUZA",NamedTextColor.AQUA,"Survival",NamedTextColor.WHITE);
+            case 8->lines("WZNÓW",NamedTextColor.GREEN,"Creative",NamedTextColor.WHITE);
+            case 9->lines("ZAKOŃCZ",NamedTextColor.RED,"Anuluj czas",NamedTextColor.WHITE);
+            default->new Label(Component.empty(),Component.empty());
         };
     }
-    private static Component lines(String title,NamedTextColor color,String subtitle,NamedTextColor sub){
-        return Component.text(title,color).decorate(TextDecoration.BOLD).append(Component.newline())
-            .append(Component.text(subtitle,sub).decoration(TextDecoration.BOLD,false));
-    }
     static void refresh(Entity e,Map<Integer,Integer> prices){
-        if(e instanceof TextDisplay text&&own(e)){
-            int slot=option(e,TEXT);if(slot>0)text.text(label(slot,prices));
+        if(!own(e))return;
+        if(e instanceof BlockDisplay tile && Set.of(Material.BROWN_TERRACOTTA,Material.GRAY_CONCRETE).contains(tile.getBlock().getMaterial()))tile.setBlock(Material.CYAN_TERRACOTTA.createBlockData());
+        if(e instanceof Interaction hit&&option(e,BUTTON)>0)PanelStyle.hitbox(hit);
+        if(e instanceof TextDisplay text){
+            int slot=option(e,TEXT);
+            String group=e.getScoreboardTags().stream().filter(t->t.startsWith(GROUP)).findFirst().orElse(null);
+            if(slot>0&&group!=null){Label l=label(slot,prices);PanelStyle.label(text,l.title(),l.subtitle(),WALL,group);}
         }
+    }
+    private static Label lines(String title,NamedTextColor color,String subtitle,NamedTextColor sub){
+        return new Label(Component.text(title,color),Component.text(subtitle,sub));
     }
     static void create(Player p,Map<Integer,Integer> prices){
         RayTraceResult ray=p.rayTraceBlocks(8,FluidCollisionMode.NEVER);
@@ -77,8 +84,8 @@ final class WallPanel {
                 boolean alongX=face.getModZ()!=0;
                 float sx=alongX?.90f:.04f,sz=alongX?.04f:.90f;
                 Location corner=cell.clone().add(normal.clone().multiply(.54)).subtract(sx/2,.45,sz/2);
-                Material material=slot==7?Material.BROWN_TERRACOTTA:slot==8?Material.GREEN_TERRACOTTA:
-                    slot==9?Material.RED_TERRACOTTA:slot==6?Material.GRAY_CONCRETE:Material.BLACK_CONCRETE;
+                Material material=slot==7?Material.CYAN_TERRACOTTA:slot==8?Material.GREEN_TERRACOTTA:
+                    slot==9?Material.RED_TERRACOTTA:slot==6?Material.CYAN_TERRACOTTA:Material.BLACK_CONCRETE;
                 created.add(w.spawn(corner,BlockDisplay.class,d->{
                     d.addScoreboardTag(WALL);d.addScoreboardTag(group);d.setPersistent(true);
                     d.setBlock(material.createBlockData());d.setTransformation(new Transformation(new Vector3f(),new Quaternionf(),new Vector3f(sx,.90f,sz),new Quaternionf()));
@@ -86,17 +93,16 @@ final class WallPanel {
                 }));
                 Location textAt=cell.clone().add(normal.clone().multiply(.585)).add(0,-.17,0);
                 textAt.setDirection(normal);
-                created.add(w.spawn(textAt,TextDisplay.class,d->{
+                TextDisplay main=w.spawn(textAt,TextDisplay.class,d->{
                     d.addScoreboardTag(WALL);d.addScoreboardTag(group);d.addScoreboardTag(TEXT+slot);d.setPersistent(true);
-                    d.text(label(slot,prices));d.setBillboard(Display.Billboard.FIXED);d.setAlignment(TextDisplay.TextAlignment.CENTER);
-                    d.setDefaultBackground(false);d.setBackgroundColor(Color.fromARGB(0,0,0,0));d.setShadowed(true);d.setSeeThrough(false);
-                    d.setLineWidth(160);d.setBrightness(new Display.Brightness(15,15));d.setViewRange(.65f);
-                    d.setTransformation(new Transformation(new Vector3f(),new Quaternionf(),new Vector3f(.56f,.56f,.56f),new Quaternionf()));
-                }));
-                Location hit=cell.clone().add(normal.clone().multiply(.57)).add(0,-.42,0);
+                });
+                created.add(main);
+                Label l=label(slot,prices);
+                created.add(PanelStyle.label(main,l.title(),l.subtitle(),WALL,group));
+                Location hit=cell.clone().add(normal.clone().multiply(PanelGeometry.HIT_DEPTH)).add(0,-.42,0);
                 created.add(w.spawn(hit,Interaction.class,e->{
                     e.addScoreboardTag(WALL);e.addScoreboardTag(group);e.addScoreboardTag(BUTTON+slot);e.setPersistent(true);
-                    e.setInteractionWidth(.86f);e.setInteractionHeight(.84f);e.setResponsive(true);
+                    e.setInteractionWidth(PanelGeometry.HIT_WIDTH);e.setInteractionHeight(PanelGeometry.HIT_HEIGHT);e.setResponsive(true);
                 }));
             }
         }catch(RuntimeException e){for(Entity entity:created)entity.remove();throw e;}

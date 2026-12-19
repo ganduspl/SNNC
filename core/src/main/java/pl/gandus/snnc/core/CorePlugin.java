@@ -50,7 +50,8 @@ public final class CorePlugin extends JavaPlugin implements Listener {
     private static String pln(int value) {
         return NumberFormat.getIntegerInstance(Locale.forLanguageTag("pl-PL")).format(value) + " PLN";
     }
-    private static void message(CommandSender sender, String text) { sender.sendMessage("§6§lSNNC §8» §r" + text); }
+    private static void message(CommandSender sender, String text) { message(sender,"Bank",text); }
+    private static void message(CommandSender sender,String module,String text) { sender.sendMessage("§b§l"+module+" §8» §r"+text); }
     private static Player online(String name) {
         Player player = Bukkit.getPlayerExact(name);
         if (player == null) throw new IllegalArgumentException("Gracz musi być aktualnie na serwerze.");
@@ -70,14 +71,14 @@ public final class CorePlugin extends JavaPlugin implements Listener {
             return bank.command(sender,cmd.getName(),args);
         }
         if (cmd.getName().equals("snnc")) {
-            message(sender, "§aCore działa. §7Wersja: §f" + getDescription().getVersion()
+            message(sender, "System", "§aCore działa. §7Wersja: §f" + getDescription().getVersion()
                 + " §8| §7Economy: " + (economy != null ? "§awłączone" : "§cwyłączone")
                 + " §8| §7Bank: " + (bank != null ? "§awłączony" : "§cwyłączony")
                 + " §8| §7Creative: " + (creative != null && creative.running() ? "§awłączone" : "§cwyłączone"));
             return true;
         }
         if (Set.of("creative", "creativeadmin").contains(cmd.getName())) {
-            if (creative == null) { message(sender, "§cCreative niedostępne. Sprawdź log serwera."); return true; }
+            if (creative == null) { message(sender, "Creative", "§cCreative niedostępne. Sprawdź log serwera."); return true; }
             return creative.command(sender, cmd.getName(), args);
         }
         if (economy == null) { message(sender, "§cEkonomia niedostępna. Sprawdź log serwera."); return true; }

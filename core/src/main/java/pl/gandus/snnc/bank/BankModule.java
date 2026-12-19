@@ -8,6 +8,7 @@ import org.bukkit.entity.*;
 import org.bukkit.event.*;
 import org.bukkit.event.inventory.*;
 import org.bukkit.event.player.*;
+import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.inventory.*;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
@@ -38,6 +39,8 @@ public final class BankModule implements Listener {
         card=new NamespacedKey(plugin,"bank_card");
         history=new BankHistory(plugin.getDataFolder().toPath().resolve("bank-history"),plugin.getLogger());
         Bukkit.getPluginManager().registerEvents(this,plugin);
+        for(World w:Bukkit.getWorlds())for(Entity e:w.getEntities())if(AtmPanel.own(e))refreshPanel(e);
+        for(Player p:Bukkit.getOnlinePlayers())rebrand(p);
     }
     private Objective objective() {
         if(!Bukkit.isPrimaryThread()) throw new IllegalStateException("Bankomat wymaga głównego wątku.");
@@ -60,7 +63,7 @@ public final class BankModule implements Listener {
             }
         };
     }
-    private static void msg(CommandSender p,String s){p.sendMessage("§6§lSNNC BANK §8» §r"+s);}
+    private static void msg(CommandSender p,String s){p.sendMessage("§b§lBank §8» §r"+s);}
     private static Player player(CommandSender s){if(s instanceof Player p)return p;throw new IllegalArgumentException("Ta komenda wymaga gracza.");}
     private static void requireUse(Player p) {
         if(!p.hasPermission(USE))throw new IllegalArgumentException("Nie masz uprawnień.");
@@ -74,7 +77,7 @@ public final class BankModule implements Listener {
         meta.setDisplayName(name);meta.setLore(Arrays.asList(lore));stack.setItemMeta(meta);return stack;
     }
     private ItemStack banknote(BankTransactions.Note n){
-        ItemStack stack=item(Material.PAPER,"§a§l"+n.amount()+" PLN §7| Banknot SNNC",
+        ItemStack stack=item(Material.PAPER,"§b§l"+n.amount()+" PLN §7| Banknot",
           "§7Nominał: §f"+n.amount()+" PLN","§7Numer seryjny: §f"+n.serial().substring(0,16),
           "§7"+n.serial().substring(16),"§8Jednorazowa wpłata w bankomacie.");
         ItemMeta meta=stack.getItemMeta();
@@ -91,6 +94,30 @@ public final class BankModule implements Listener {
     private boolean isCard(ItemStack stack){
         return stack!=null&&stack.getType()==Material.PRISMARINE_SHARD&&stack.hasItemMeta()
             &&stack.getItemMeta().getPersistentDataContainer().has(card,PersistentDataType.BYTE);
+    }
+    private void rebrand(Player p){
+        PlayerInventory inv=p.getInventory();
+        for(int slot=0;slot<inv.getSize();slot++){
+            ItemStack stack=inv.getItem(slot);
+            if(stack==null||!stack.hasItemMeta())continue;
+            ItemMeta meta=stack.getItemMeta();
+            BankTransactions.Note note=readNote(stack);
+            if(note!=null&&BankTransactions.validNote(note)&&meta.getDisplayName().equals("§a§l"+note.amount()+" PLN §7| Banknot SNNC"))
+                meta.setDisplayName("§b§l"+note.amount()+" PLN §7| Banknot");
+            else if(isCard(stack)&&meta.getDisplayName().equals("§b§lKarta SNNC BANK"))meta.setDisplayName("§b§lKarta bankowa");
+            else continue;
+            stack.setItemMeta(meta);inv.setItem(slot,stack);
+        }
+    }
+    @EventHandler public void join(PlayerJoinEvent e){rebrand(e.getPlayer());}
+    private void refreshPanel(Entity e){
+        if(!e.isValid())return;
+        try{AtmPanel.refresh(e);}
+        catch(RuntimeException ex){plugin.getLogger().log(Level.WARNING,"Nie odświeżono elementu bankomatu "+e.getUniqueId(),ex);}
+    }
+    @EventHandler public void entitiesLoaded(EntitiesLoadEvent event){
+        List<Entity> targets=event.getEntities().stream().filter(AtmPanel::own).toList();
+        if(!targets.isEmpty())Bukkit.getScheduler().runTask(plugin,()->targets.forEach(this::refreshPanel));
     }
     private void feedback(Player p,int amount,boolean deposit){
         p.playSound(p.getLocation(),Sound.BLOCK_NOTE_BLOCK_PLING,.55f,deposit?1.5f:1.2f);
@@ -132,7 +159,7 @@ public final class BankModule implements Listener {
             if(!BankTransactions.redeemable(s,n)||!seen.add(n.serial())){invalid+=stack.getAmount();continue;}
             selected.put(i,n);total+=n.amount();invalid+=Math.max(0,stack.getAmount()-1);
         }
-        if(selected.isEmpty())throw new IllegalArgumentException(invalid>0?"Banknot nieważny lub już wpłacony.":"Brak banknotów SNNC"+(all?".":" w głównej ręce."));
+        if(selected.isEmpty())throw new IllegalArgumentException(invalid>0?"Banknot nieważny lub już wpłacony.":"Brak banknotów"+(all?".":" w głównej ręce."));
         MoneyMath.deposit(s.balance(),total); // validate aggregate before changing any state
         int deposited=0;
         for(var e:selected.entrySet()){
@@ -159,20 +186,23 @@ public final class BankModule implements Listener {
         requireNear(p);
         for(ItemStack item:p.getInventory().getContents())if(isCard(item))throw new IllegalArgumentException("Masz już kartę bankową.");
         int slot=p.getInventory().firstEmpty();if(slot<0||slot>=36)throw new IllegalArgumentException("Brak miejsca w ekwipunku.");
-        ItemStack stack=item(Material.PRISMARINE_SHARD,"§b§lKarta SNNC BANK","§7PPM — pokaż własne saldo.","§8Karta nie przechowuje pieniędzy.");
+        ItemStack stack=item(Material.PRISMARINE_SHARD,"§b§lKarta bankowa","§7PPM — pokaż własne saldo.","§8Karta nie przechowuje pieniędzy.");
         ItemMeta meta=stack.getItemMeta();meta.getPersistentDataContainer().set(card,PersistentDataType.BYTE,(byte)1);stack.setItemMeta(meta);
         p.getInventory().setItem(slot,stack);msg(p,"§aOdebrano kartę bankową.");
     }
     private void open(Player p){
         requireNear(p);
-        Menu menu=new Menu(p.getUniqueId());menu.inventory=Bukkit.createInventory(menu,54,"§8SNNC Bank §0▪ §8Twoje konto");
+        rebrand(p);
+        Menu menu=new Menu(p.getUniqueId());menu.inventory=Bukkit.createInventory(menu,54,"§b§lBank");
         render(p,menu);p.openInventory(menu.inventory);
     }
     private void render(Player p,Menu m){
         Inventory i=m.inventory;i.clear();
         ItemStack filler=item(Material.GRAY_STAINED_GLASS_PANE," ");
         for(int slot=0;slot<i.getSize();slot++)i.setItem(slot,filler);
-        i.setItem(4,item(Material.GOLD_INGOT,"§6§lSaldo: §a"+economy.balance(p)+" PLN","§7Konto: §f"+p.getName()));
+        ItemStack accent=item(Material.LIGHT_BLUE_STAINED_GLASS_PANE," ");
+        for(int slot:new int[]{0,1,7,8,9,17,18,26,27,35,36,44,45,46,52,53})i.setItem(slot,accent);
+        i.setItem(4,item(Material.DIAMOND,"§b§lSaldo: §a"+economy.balance(p)+" PLN","§7Konto: §f"+p.getName()));
         if(m.history){
             List<String> entries=new ArrayList<>(history.read(p.getUniqueId()));Collections.reverse(entries);
             if(entries.isEmpty())i.setItem(22,item(Material.BARRIER,"§7Brak transakcji"));
@@ -181,7 +211,7 @@ public final class BankModule implements Listener {
                 String line=entries.get(j);boolean plus=line.contains("| +");
                 i.setItem(slot,item(plus?Material.LIME_DYE:Material.RED_DYE,plus?"§aWpłata":"§cWypłata","§f"+line));
             }
-            i.setItem(49,item(Material.ARROW,"§eWróć"));return;
+            i.setItem(49,item(Material.ARROW,"§bWróć"));return;
         }
         int j=0;
         for(int amount:BankTransactions.DENOMINATIONS){
@@ -191,7 +221,7 @@ public final class BankModule implements Listener {
         }
         i.setItem(22,item(Material.HOPPER,"§a§lWPŁATA","§7Banknot z głównej ręki"));
         i.setItem(28,item(Material.CHEST,"§a§lWPŁAĆ WSZYSTKO","§7Wszystkie ważne banknoty z ekwipunku","§8Kopie nie zostaną uznane."));
-        i.setItem(31,item(Material.WRITABLE_BOOK,"§e§lHISTORIA","§7Ostatnie 20 operacji ATM"));
+        i.setItem(31,item(Material.WRITABLE_BOOK,"§b§lHISTORIA","§7Ostatnie 20 operacji ATM"));
         i.setItem(34,item(Material.PRISMARINE_SHARD,"§b§lKARTA BANKOWA","§7Odbierz bezpłatną kartę"));
         i.setItem(49,item(Material.BARRIER,"§cZamknij"));
     }
@@ -262,7 +292,7 @@ public final class BankModule implements Listener {
                 case "remove"->{int n=AtmPanel.removeNearest(p);msg(p,n==0?"§cBrak bankomatu w pobliżu.":"§aUsunięto bankomat ("+n+" encji).");return;}
                 case "inspect"->{
                     BankTransactions.Note n=readNote(p.getInventory().getItemInMainHand());
-                    if(n==null)throw new IllegalArgumentException("Trzymaj banknot SNNC w ręce.");
+                    if(n==null)throw new IllegalArgumentException("Trzymaj banknot w ręce.");
                     msg(p,(BankTransactions.redeemable(store(p),n)?"§aWAŻNY":"§cNIEWAŻNY")+" §7| "+n.amount()+" PLN | "+n.serial());return;
                 }
             }
