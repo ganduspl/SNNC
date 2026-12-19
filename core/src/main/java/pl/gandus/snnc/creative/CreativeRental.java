@@ -6,6 +6,7 @@ import org.bukkit.entity.*;
 import org.bukkit.event.*;
 import org.bukkit.event.inventory.*;
 import org.bukkit.event.player.*;
+import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.inventory.*;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -21,7 +22,8 @@ import java.util.logging.Level;
 
 public final class CreativeRental implements Listener {
     private static final int[] MINUTES = {1,5,10,30,60};
-    private static final int[] BUY_SLOTS = {10,11,12,13,14};
+    private static final int[] BUY_SLOTS = {19,20,22,24,25};
+    private static final int GUI_SIZE=45;
     private static final String MANAGED = "snnc_creative_managed", BYPASS = "cr_admin",
         PANEL = "snnc_rental_kiosk", LABEL = "snnc_rental_label";
     private final JavaPlugin plugin;
@@ -36,6 +38,7 @@ public final class CreativeRental implements Listener {
     private static final class Menu implements InventoryHolder {
         Inventory inventory;
         final boolean confirm;
+        boolean pending;
         Menu(boolean confirm) { this.confirm=confirm; }
         @Override public Inventory getInventory() { return inventory; }
     }
@@ -45,6 +48,7 @@ public final class CreativeRental implements Listener {
         this.board=Objects.requireNonNull(Bukkit.getScoreboardManager()).getMainScoreboard();
         settings=load();
         verifyObjectives();
+        refreshPanels();
         Bukkit.getPluginManager().registerEvents(this,plugin);
         task=Bukkit.getScheduler().runTaskTimer(plugin,this::pulse,20L,20L);
     }
@@ -176,6 +180,7 @@ public final class CreativeRental implements Listener {
                     applyMode(p);
                 }
                 set(p,"cr_sec",RentalMath.seconds(time(p)));
+                if(p.getOpenInventory().getTopInventory().getHolder() instanceof Menu menu && !menu.confirm) updateMenu(p,menu);
                 if(!exempt(p)&&!job(p)&&nearPanel(p))p.sendActionBar(
                     Component.text(active(p)?"CREATIVE":"SURVIVAL",NamedTextColor.AQUA)
                     .append(Component.text("  |  Czas: ",NamedTextColor.GRAY))
@@ -191,7 +196,7 @@ public final class CreativeRental implements Listener {
             double dx=loc.getX()-settings.x,dy=loc.getY()-settings.y,dz=loc.getZ()-settings.z;
             if(dx*dx+dy*dy+dz*dz<=settings.radius*settings.radius)return true;
         }
-        return p.getNearbyEntities(5,5,5).stream().anyMatch(e->e instanceof Interaction && e.getScoreboardTags().contains(PANEL));
+        return p.getNearbyEntities(5,5,5).stream().anyMatch(e->e instanceof Interaction && (e.getScoreboardTags().contains(PANEL)||WallPanel.own(e)));
     }
     @EventHandler public void join(PlayerJoinEvent e) {
         if(running())safe(e.getPlayer(),()->applyMode(e.getPlayer()));
@@ -203,46 +208,74 @@ public final class CreativeRental implements Listener {
         ItemMeta meta=stack.getItemMeta();
         meta.setDisplayName(name);meta.setLore(List.of(lore));stack.setItemMeta(meta);return stack;
     }
+    private void updateMenu(Player p,Menu menu) {
+        if(menu.confirm)return;
+        int balance=economy.balance(p),ticks=time(p);
+        menu.inventory.setItem(4,item(Material.GOLD_INGOT,"§6§lTWOJE KONTO","§7Saldo: §a"+balance+" PLN","§7Zapisany czas: §b"+RentalMath.format(ticks)));
+        String state=exempt(p)?"§eADMIN":job(p)?"§ePRACA DINO":active(p)?"§aAKTYWNY":"§7SURVIVAL / PAUZA";
+        menu.inventory.setItem(13,item(Material.CLOCK,"§b§l"+RentalMath.format(ticks),state,"§7Czas odliczany tylko podczas gry.","§7Wylogowanie nie zabiera czasu."));
+        Material[] materials={Material.COPPER_INGOT,Material.IRON_INGOT,Material.GOLD_INGOT,Material.EMERALD,Material.DIAMOND};
+        for(int i=0;i<MINUTES.length;i++){
+            int m=MINUTES[i],price=settings.prices.get(m);
+            menu.inventory.setItem(BUY_SLOTS[i],item(materials[i],"§b§l"+m+" MIN  §8| §a"+price+" PLN",
+                "§7Przedłuż o "+m+" min.", "",balance>=price?"§aKliknij, aby kupić":"§cBrakuje "+((long)price-balance)+" PLN"));
+        }
+    }
     private void open(Player p,boolean confirm) {
-        if(!running()&&!confirm)throw new IllegalArgumentException("Wypożyczalnia jest wyłączona.");
+        if(!running())throw new IllegalArgumentException("Wypożyczalnia jest wyłączona.");
         Menu menu=new Menu(confirm);
-        menu.inventory=Bukkit.createInventory(menu,27,confirm?"§4Anulować czas?":"§8SNNC §bCreative");
-        ItemStack pane=item(Material.GRAY_STAINED_GLASS_PANE," ");
-        for(int i=0;i<27;i++)menu.inventory.setItem(i,pane);
+        menu.inventory=Bukkit.createInventory(menu,confirm?27:GUI_SIZE,confirm?"§4§lZAKOŃCZYĆ WYNAJEM?":"§8SNNC  §b§lCREATIVE");
+        ItemStack border=item(Material.BLACK_STAINED_GLASS_PANE," ");
+        for(int i=0;i<menu.inventory.getSize();i++)menu.inventory.setItem(i,border);
         if(confirm){
             menu.inventory.setItem(11,item(Material.LIME_DYE,"§aPotwierdź","§7Czas przepadnie bez zwrotu."));
-            menu.inventory.setItem(15,item(Material.RED_DYE,"§cWróć"));
+            menu.inventory.setItem(13,item(Material.CLOCK,"§cPozostały czas","§f"+RentalMath.format(time(p))));
+            menu.inventory.setItem(15,item(Material.RED_DYE,"§cWróć do menu"));
         }else{
-            menu.inventory.setItem(4,item(Material.GOLD_INGOT,"§6Twoje konto", "§7Saldo: §a"+economy.balance(p)+" PLN","§7Czas: §b"+RentalMath.format(time(p))));
-            Material[] materials={Material.COPPER_INGOT,Material.IRON_INGOT,Material.GOLD_INGOT,Material.EMERALD,Material.DIAMOND};
-            for(int i=0;i<MINUTES.length;i++){
-                int m=MINUTES[i];int price=settings.prices.get(m);
-                menu.inventory.setItem(BUY_SLOTS[i],item(materials[i],"§b"+m+" MIN","§a"+price+" PLN","§7Kliknij, aby kupić czas."));
-            }
-            menu.inventory.setItem(16,item(Material.CLOCK,"§fStatus", "§7Czas: §b"+RentalMath.format(time(p)),active(p)?"§aAktywny":"§eWstrzymany"));
-            menu.inventory.setItem(19,item(Material.YELLOW_DYE,"§ePauza", "§7Survival, zachowuje czas."));
-            menu.inventory.setItem(22,item(Material.LIME_DYE,"§aWznów", "§7Wróć do Creative."));
-            menu.inventory.setItem(25,item(Material.BARRIER,"§cZakończ", "§7Anuluj pozostały czas."));
+            ItemStack accent=item(Material.CYAN_STAINED_GLASS_PANE," ");
+            for(int i:new int[]{0,1,7,8,9,17,18,26,27,35,36,37,43,44})menu.inventory.setItem(i,accent);
+            menu.inventory.setItem(28,item(Material.YELLOW_DYE,"§e§lPAUZA","§7Przejdź do Survivalu.","§7Zachowaj kupiony czas."));
+            menu.inventory.setItem(31,item(Material.LIME_DYE,"§a§lWZNÓW","§7Przejdź do Creative.","§7Kontynuuj odliczanie."));
+            menu.inventory.setItem(34,item(Material.BARRIER,"§c§lZAKOŃCZ","§7Anuluj pozostały czas.","§7Wymagane potwierdzenie."));
+            menu.inventory.setItem(40,item(Material.OAK_DOOR,"§fZamknij menu","§7Nie zmienia wynajmu."));
+            updateMenu(p,menu);
         }
         p.openInventory(menu.inventory);
     }
     @EventHandler(priority=EventPriority.HIGHEST) public void click(InventoryClickEvent e) {
         if(!(e.getView().getTopInventory().getHolder() instanceof Menu menu))return;
-        e.setCancelled(true);if(!(e.getWhoClicked() instanceof Player p)||e.getClick()!=ClickType.LEFT)return;
-        int slot=e.getRawSlot();if(slot<0||slot>=27)return;
+        e.setCancelled(true);
+        if(e instanceof InventoryCreativeEvent||!(e.getWhoClicked() instanceof Player p)||e.getClick()!=ClickType.LEFT||menu.pending)return;
+        int slot=e.getRawSlot();if(slot<0||slot>=menu.inventory.getSize())return;
         int chosen=0;for(int i=0;i<BUY_SLOTS.length;i++)if(BUY_SLOTS[i]==slot)chosen=MINUTES[i];
         final int mins=chosen;
-        // Bukkit forbids changing/closing inventories directly inside InventoryClickEvent.
+        menu.pending=true;
+        // Handle inventory changes on the next tick, never within InventoryClickEvent.
         Bukkit.getScheduler().runTask(plugin,()->{
-            if(!p.isOnline()||p.getOpenInventory().getTopInventory().getHolder()!=menu)return;
-            safe(p,()->{
-                if(menu.confirm){if(slot==11){p.closeInventory();end(p);}else if(slot==15)open(p,false);return;}
-                if(mins!=0){p.closeInventory();pricePurchase(p,mins);}
-                else if(slot==19){p.closeInventory();pause(p);}
-                else if(slot==22){p.closeInventory();resume(p);}
-                else if(slot==25){playerCheck(p);open(p,true);}
-                else if(slot==4||slot==16){p.closeInventory();status(p);}
-            });
+            try{
+                if(!p.isOnline()||p.getOpenInventory().getTopInventory().getHolder()!=menu)return;
+                GameMode previous=p.getGameMode();
+                safe(p,()->{
+                    if(menu.confirm){if(slot==11){end(p);open(p,false);}else if(slot==15)open(p,false);return;}
+                    if(mins!=0)pricePurchase(p,mins);
+                    else if(slot==28)pause(p);
+                    else if(slot==31)resume(p);
+                    else if(slot==34){playerCheck(p);open(p,true);}
+                    else if(slot==40)p.closeInventory();
+                    else if(slot==4||slot==13)status(p);
+                });
+                if(p.getOpenInventory().getTopInventory().getHolder()==menu&&!menu.confirm)
+                    updateMenu(p,menu);
+                // Changing game mode can close the chest on some clients; restore the same menu only
+                // if the mode actually changed and no other GUI was opened.
+                if(previous!=p.getGameMode()&&!menu.confirm){
+                    Bukkit.getScheduler().runTask(plugin,()->{
+                        if(p.isOnline()&&Set.of(InventoryType.CRAFTING,InventoryType.CREATIVE).contains(p.getOpenInventory().getTopInventory().getType())&&running()){
+                            updateMenu(p,menu);p.openInventory(menu.inventory);
+                        }
+                    });
+                }
+            }finally{menu.pending=false;}
         });
     }
     @EventHandler(priority=EventPriority.HIGHEST) public void creativeClick(InventoryCreativeEvent e) {
@@ -255,8 +288,9 @@ public final class CreativeRental implements Listener {
         if(!(e.getRightClicked() instanceof Interaction))return;
         var tags=e.getRightClicked().getScoreboardTags();
         boolean own=tags.contains(PANEL);
-        int option=0;
-        if(settings.legacy&&tags.contains("cr_panel"))for(int i=1;i<=9;i++)if(tags.contains("cr_b"+i)){option=i;break;}
+        int option=WallPanel.own(e.getRightClicked())?WallPanel.option(e.getRightClicked(),WallPanel.BUTTON):0;
+        boolean wall=option>0;
+        if(!wall&&settings.legacy&&tags.contains("cr_panel"))for(int i=1;i<=9;i++)if(tags.contains("cr_b"+i)){option=i;break;}
         if(!own&&option==0)return;
         e.setCancelled(true);if(e.getHand()!=EquipmentSlot.HAND)return;
         Player p=e.getPlayer();
@@ -268,11 +302,18 @@ public final class CreativeRental implements Listener {
         safe(p,()->{
             if(own){open(p,false);return;}
             if(selected<=5)pricePurchase(p,MINUTES[selected-1]);
-            else switch(selected){case 6->status(p);case 7->pause(p);case 8->resume(p);case 9->{playerCheck(p);open(p,true);}default->{}}
+            else switch(selected){case 6->{if(wall)open(p,false);else status(p);}case 7->pause(p);case 8->resume(p);case 9->{playerCheck(p);open(p,true);}default->{}}
         });
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void interact(PlayerInteractEntityEvent e){panelClick(e);}
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void interactAt(PlayerInteractAtEntityEvent e){panelClick(e);}
+    private void refreshPanels(){
+        for(World w:Bukkit.getWorlds())for(TextDisplay text:w.getEntitiesByClass(TextDisplay.class))WallPanel.refresh(text,settings.prices);
+        for(Player p:Bukkit.getOnlinePlayers())if(p.getOpenInventory().getTopInventory().getHolder() instanceof Menu menu&&!menu.confirm)updateMenu(p,menu);
+    }
+    @EventHandler public void entitiesLoaded(EntitiesLoadEvent event){
+        for(Entity e:event.getEntities())WallPanel.refresh(e,settings.prices);
+    }
     private Player online(String name){Player p=Bukkit.getPlayerExact(name);if(p==null)throw new IllegalArgumentException("Gracz musi być online.");return p;}
     private Player asPlayer(CommandSender s){if(s instanceof Player p)return p;throw new IllegalArgumentException("Ta komenda wymaga gracza.");}
     private void kiosk(Player p){
@@ -303,11 +344,12 @@ public final class CreativeRental implements Listener {
                 if(!sender.hasPermission("snnc.creative.admin"))throw new IllegalArgumentException("Brak uprawnień.");
                 if(args.length==0)return false;
                 switch(args[0].toLowerCase(Locale.ROOT)){
-                    case "reload"->{if(args.length!=1)return false;plugin.reloadConfig();Settings next=load();verifyObjectives();if(!next.enabled)suspendManaged();settings=next;unhealthy=false;tell(sender,"§aWczytano konfigurację Creative.");}
+                    case "reload"->{if(args.length!=1)return false;plugin.reloadConfig();Settings next=load();verifyObjectives();if(!next.enabled)suspendManaged();settings=next;unhealthy=false;refreshPanels();tell(sender,"§aWczytano konfigurację Creative.");}
                     case "bypass"->{if(args.length!=3||!Set.of("on","off").contains(args[2]))return false;Player p=online(args[1]);if(args[2].equals("on"))p.addScoreboardTag(BYPASS);else p.removeScoreboardTag(BYPASS);if(running())applyMode(p);tell(sender,"§aBypass "+p.getName()+": "+args[2]);}
                     case "add"->{if(args.length!=3)return false;Player p=online(args[1]);int next=RentalMath.extend(time(p),MoneyMath.parse(args[2],false));set(p,"cr_time",next);tell(sender,"§aCzas "+p.getName()+": "+RentalMath.format(next)+" (tryb bez zmian)");}
-                    case "panel"->{if(args.length!=1)return false;kiosk(asPlayer(sender));}
-                    case "removepanel"->{if(args.length!=1)return false;Player p=asPlayer(sender);int count=0;for(Entity e:p.getNearbyEntities(3,4,3))if(e.getScoreboardTags().contains(PANEL)||e.getScoreboardTags().contains(LABEL)){e.remove();count++;}tell(sender,"§aUsunięto elementy nowych paneli: "+count);}
+                    case "panel"->{if(args.length!=1)return false;Player p=asPlayer(sender);WallPanel.create(p,settings.prices);tell(sender,"§aUtworzono fizyczny panel 3×3. PPM na wybranym polu.");}
+                    case "kiosk"->{if(args.length!=1)return false;kiosk(asPlayer(sender));}
+                    case "removepanel"->{if(args.length!=1)return false;Player p=asPlayer(sender);int count=WallPanel.removeNearest(p);if(count==0)for(Entity e:p.getNearbyEntities(3,4,3))if(e.getScoreboardTags().contains(PANEL)||e.getScoreboardTags().contains(LABEL)){e.remove();count++;}tell(sender,"§aUsunięto elementy panelu: "+count);}
                     default->{return false;}
                 }
             }
@@ -322,7 +364,7 @@ public final class CreativeRental implements Listener {
             if(args.length==1)opts=List.of("buy","status","pause","resume","end");
             else if(args.length==2&&args[0].equals("buy"))opts=List.of("1","5","10","30","60");
         }else if(sender.hasPermission("snnc.creative.admin")){
-            if(args.length==1)opts=List.of("reload","bypass","add","panel","removepanel");
+            if(args.length==1)opts=List.of("reload","bypass","add","panel","kiosk","removepanel");
             else if(args.length==2&&Set.of("bypass","add").contains(args[0]))opts=Bukkit.getOnlinePlayers().stream().map(Player::getName).sorted().toList();
             else if(args.length==3&&args[0].equals("bypass"))opts=List.of("on","off");
         }

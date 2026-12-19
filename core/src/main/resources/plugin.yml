@@ -26,7 +26,7 @@ commands:
     permission: snnc.creative.use
   creativeadmin:
     description: Administracja Creative
-    usage: /creativeadmin <reload|bypass|add|panel|removepanel>
+    usage: /creativeadmin <reload|bypass|add|panel|kiosk|removepanel>
     permission: snnc.creative.admin
 permissions:
   snnc.creative.use:
