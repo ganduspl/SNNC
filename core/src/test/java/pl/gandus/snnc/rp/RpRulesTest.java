@@ -10,13 +10,29 @@ public class RpRulesTest {
         check(machine(Job.LAB)!=machine(Job.GROW));check(product(Job.LAB)!=product(Job.GROW));
         int prev=0;
         for(int i=0;i<1000;i++){
-            int chance=chance(i);check(chance>=prev&&chance<=42);prev=chance;
+            int chance=chance(i);check(chance>=prev&&chance<=20);prev=chance;
             int count=0;for(int roll=0;roll<100;roll++)if(raid(i,roll))count++;
-            check(count==chance);check(!raid(i,-1));check(!raid(i,100));
-            check(fine(i)==Math.min(i,80));
+            check(count==chance);check(!raid(i,-1));check(!raid(i,100));check(fine(i)==Math.min(i,80));
         }
         check(fine(-100)==0);check(fine(Integer.MAX_VALUE)==80);
-        for(Kind k:Kind.values())if(kit(k)||k==Kind.VAPE||k==Kind.MIST||k==Kind.SPARK)check(cost(k)>0);
+        check(stationLimit(Kind.PLANTER)==3);check(stationLimit(Kind.ROLLER)==1);check(stationLimit(Kind.REACTOR)==1);check(stationLimit(Kind.FINISHER)==1);
+        check(!belongs(Job.LAB,Kind.PLANTER));check(!belongs(Job.GROW,Kind.FINISHER));check(!belongs(Job.GROW,Kind.CATALYST));check(!belongs(Job.LAB,Kind.WATER));
+        check(duration(Kind.REACTOR)+duration(Kind.FINISHER)==seconds(Job.LAB));check(duration(Kind.PLANTER)==seconds(Job.GROW));
+        check(sale(Kind.HERB)>cost(Kind.SEED)+cost(Kind.SOIL)+cost(Kind.WATER));check(sale(Kind.JOINT)>sale(Kind.HERB));check(sale(Kind.CRYSTAL)>cost(Kind.CELL)+cost(Kind.CATALYST));
+        for(Kind k:Kind.values()){
+            if(kit(k)||supply(k)||shop(k))check(cost(k)>0);
+            if(shop(k))check(cost(k)>sale(k));
+            if(device(k)){
+                int uses=maxUses(k),prior=-1;
+                for(int left=uses;left>0;left--){
+                    check(nextUses(k,left)==left-1);int damage=durabilityDamage(25,left,uses);
+                    check(damage>=prior&&damage<25);prior=damage;
+                }
+                check(durabilityDamage(25,uses,uses)==0);
+                try{nextUses(k,0);throw new AssertionError("accepted spent token");}catch(IllegalArgumentException expected){checks++;}
+            }
+        }
+        check(!shop(Kind.HERB));check(!shop(Kind.MIST));check(!shop(Kind.SPARK));check(!contraband(Kind.BATCH));check(!kit(Kind.BATCH));check(contraband(Kind.JOINT));
         System.out.println("RpRulesTest OK: "+checks+" checks");
     }
 }
