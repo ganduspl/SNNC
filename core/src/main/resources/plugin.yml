@@ -54,7 +54,20 @@ commands:
     description: Zaplanuj restart serwera
     usage: /snncrestart <sekundy|cancel|status>
     permission: snnc.restart.admin
+  praca:
+    description: Status i opuszczenie pracy
+    usage: /praca [status|stop]
+    aliases: [job]
+    permission: snnc.jobs.use
+  jobadmin:
+    description: Tworzenie prac i punktow
+    usage: /jobadmin <create|point|settings|list|remove|repair|delete>
+    permission: snnc.jobs.admin
 permissions:
+  snnc.jobs.use:
+    default: true
+  snnc.jobs.admin:
+    default: op
   snnc.casino.use:
     default: true
   snnc.casino.admin:

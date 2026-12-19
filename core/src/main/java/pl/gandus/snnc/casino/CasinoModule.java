@@ -24,6 +24,7 @@ public final class CasinoModule implements Listener {
     private final Map<UUID,TextDisplay> rankings=new HashMap<>();
     private final Map<UUID,Selection> selections=new HashMap<>();
     private final Map<UUID,Long> clicks=new HashMap<>();
+    private final Map<UUID,Long> roundCooldown=new HashMap<>();
     private final Set<UUID> dirtyTables=new HashSet<>();
     private final BukkitTask ticker;private boolean ranksDirty;
     private static class Selection{
@@ -193,7 +194,14 @@ public final class CasinoModule implements Listener {
         }
     }
     private void bet(Player p,Table t,Selection s){
+        if(p.getScoreboardTags().contains("snnc_job_active"))throw new IllegalArgumentException("Najpierw zakończ pracę.");
         Game g=t.spec.game();Round current=t.round;
+        if(current==null){
+            Long until=roundCooldown.get(t.spec.id());
+            long left=until==null?0:Math.max(0,until-System.nanoTime());
+            int wait=CasinoEffectsMath.cooldownSeconds(t.idle,left);
+            if(wait>0)throw new IllegalArgumentException("Następna runda za "+wait+" s.");
+        }
         if(current!=null&&(g!=Game.ROULETTE||current.elapsed>=120))throw new IllegalArgumentException("Runda trwa. Poczekaj na jej zakończenie.");
         if(current!=null&&current.bets.size()>=32)throw new IllegalArgumentException("Limit 32 zakładów w rundzie.");
         if(t.status==null||!t.status.isValid())throw new IllegalArgumentException("Stanowisko nie jest w pełni wczytane.");
@@ -258,7 +266,7 @@ public final class CasinoModule implements Listener {
     private void finish(Table t,Round r,int payout,String result){
         Bet b=r.first();wallet.settle(b.name,b.stake,payout,t.spec.game());
         // Remove the reservation from memory before sending cosmetic notifications.
-        r.bets.remove(b.player);t.round=null;t.idle=100;ranksDirty=true;
+        r.bets.remove(b.player);t.round=null;cooldown(t);ranksDirty=true;
         status(t,"§b§l"+t.spec.game().title+"\n§f"+result+"\n"+(payout>b.stake?"§aWygrana "+payout+" PLN":payout==b.stake?"§7Zwrot "+payout+" PLN":"§cPrzegrana"));
         notify(b,t.spec.game(),payout);
     }
@@ -287,11 +295,18 @@ public final class CasinoModule implements Listener {
             int payout=CasinoMath.roulette(b.stake,b.choice,b.number,n);
             wallet.settle(b.name,b.stake,payout,Game.ROULETTE);r.bets.remove(b.player);notify(b,Game.ROULETTE,payout);
         }
-        t.round=null;t.idle=120;ranksDirty=true;status(t,"§b§lRuletka\n"+(n==0?"§a":CasinoMath.red(n)?"§c":"§f")+"§l"+n+" "+CasinoMath.color(n));
+        t.round=null;cooldown(t);ranksDirty=true;status(t,"§b§lRuletka\n"+(n==0?"§a":CasinoMath.red(n)?"§c":"§f")+"§l"+n+" "+CasinoMath.color(n));
     }
+    private void cooldown(Table t){t.idle=100;roundCooldown.put(t.spec.id(),System.nanoTime()+5_000_000_000L);}
     private void tickTable(Table t){
         Round r=t.round;
-        if(r==null){if(t.idle>0&&(t.idle-=2)<=0)restore(t);return;}
+        if(r==null){
+            if(t.idle>0){
+                t.idle-=2;
+                if(t.idle<=0)restore(t);
+                else if(t.idle%20==0&&t.status!=null&&t.status.isValid())CasinoVisual.text(t.status,t.display+"\n§7Następna runda za §b"+((t.idle+19)/20)+" s");
+            }return;
+        }
         r.elapsed+=2;
         Game g=t.spec.game();
         switch(g){
@@ -317,6 +332,7 @@ public final class CasinoModule implements Listener {
         }
     }
     private void tick(){
+        long now=System.nanoTime();roundCooldown.values().removeIf(until->until<=now);
         for(UUID id:new ArrayList<>(dirtyTables)){
             Table t=tables.get(id);dirtyTables.remove(id);
             if(t!=null)try{restore(t);}catch(RuntimeException e){plugin.getLogger().log(Level.WARNING,"Błąd odświeżenia stołu",e);}

@@ -42,6 +42,10 @@ public class CasinoLayoutTest {
         int[] values={-10,0,1,99,100,499,500,1999,2000,9999,10000,Integer.MAX_VALUE};
         int[] tiers={0,0,1,1,2,2,3,3,4,4,5,5};
         for(int i=0;i<values.length;i++)check(CasinoEffectsMath.tier(values[i])==tiers[i]);
+        check(CasinoEffectsMath.cooldownSeconds(100,5_000_000_000L)==5);
+        check(CasinoEffectsMath.cooldownSeconds(0,1)==1);
+        check(CasinoEffectsMath.cooldownSeconds(21,0)==2);
+        check(CasinoEffectsMath.cooldownSeconds(0,0)==0);
         System.out.println("CasinoLayoutTest OK: "+checks+" checks");
     }
 }

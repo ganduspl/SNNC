@@ -90,12 +90,12 @@ public final class CreativeRental implements Listener {
     private int time(Player p) { return Math.max(0,get(p,"cr_time")); }
     private boolean active(Player p) { return time(p)>0 && get(p,"cr_on")==1; }
     private boolean exempt(Player p) { return p.getScoreboardTags().contains(BYPASS)||p.hasPermission("snnc.creative.bypass"); }
-    private boolean job(Player p) { return existing(p,"dino_praca")>0||existing(p,"dino_tryb")>0; }
+    private boolean job(Player p) { return p.getScoreboardTags().contains("snnc_job_active")||existing(p,"dino_praca")>0||existing(p,"dino_tryb")>0; }
     private void tell(CommandSender p,String msg) { p.sendMessage("§b§lCreative §8» §r"+msg); }
     private void playerCheck(Player p) {
         if(!running()) throw new IllegalArgumentException("Wypożyczalnia jest wyłączona.");
         if(exempt(p)) throw new IllegalArgumentException("Masz wyjątek administracyjny. Wyłącz go, aby korzystać z wypożyczalni.");
-        if(job(p)) throw new IllegalArgumentException("Najpierw zakończ pracę w Dino.");
+        if(job(p)) throw new IllegalArgumentException("Najpierw zakończ pracę.");
     }
     private void pricePurchase(Player p,int minutes) {
         playerCheck(p);
@@ -140,7 +140,7 @@ public final class CreativeRental implements Listener {
     }
     private void status(Player p) {
         tell(p,"§7Czas: §b"+RentalMath.format(time(p))+" §8| §7Saldo: §a"+economy.balance(p)+" PLN §8| "+
-             (exempt(p)?"§eADMIN":job(p)?"§eDINO — pauza":active(p)?"§aAKTYWNY":"§7PAUZA/SURVIVAL"));
+             (exempt(p)?"§eADMIN":job(p)?"§ePRACA — pauza":active(p)?"§aAKTYWNY":"§7PAUZA/SURVIVAL"));
     }
     private void pause(Player p) {
         playerCheck(p);set(p,"cr_on",0);applyMode(p);
@@ -212,7 +212,7 @@ public final class CreativeRental implements Listener {
         if(menu.confirm)return;
         int balance=economy.balance(p),ticks=time(p);
         menu.inventory.setItem(4,item(Material.DIAMOND,"§b§lTWOJE KONTO","§7Saldo: §a"+balance+" PLN","§7Zapisany czas: §b"+RentalMath.format(ticks)));
-        String state=exempt(p)?"§eADMIN":job(p)?"§ePRACA DINO":active(p)?"§aAKTYWNY":"§7SURVIVAL / PAUZA";
+        String state=exempt(p)?"§eADMIN":job(p)?"§ePRACA":active(p)?"§aAKTYWNY":"§7SURVIVAL / PAUZA";
         menu.inventory.setItem(13,item(Material.CLOCK,"§b§l"+RentalMath.format(ticks),state,"§7Czas odliczany tylko podczas gry.","§7Wylogowanie nie zabiera czasu."));
         Material[] materials={Material.COPPER_INGOT,Material.IRON_INGOT,Material.GOLD_INGOT,Material.EMERALD,Material.DIAMOND};
         for(int i=0;i<MINUTES.length;i++){
