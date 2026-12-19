@@ -35,3 +35,10 @@ tasks.register('panelTest', JavaExec) {
 }
 check.dependsOn panelTest
 test.dependsOn panelTest
+tasks.register('casinoTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'pl.gandus.snnc.casino.CasinoMathTest'
+}
+check.dependsOn casinoTest
+test.dependsOn casinoTest

@@ -1,0 +1,374 @@
+package pl.gandus.snnc.casino;
+
+import org.bukkit.*;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.*;
+import org.bukkit.event.*;
+import org.bukkit.event.player.*;
+import org.bukkit.event.world.EntitiesLoadEvent;
+import org.bukkit.event.world.EntitiesUnloadEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitTask;
+import java.security.SecureRandom;
+import java.util.*;
+import java.util.logging.Level;
+import static pl.gandus.snnc.casino.CasinoMath.Game;
+
+public final class CasinoModule implements Listener {
+    private static final String USE="snnc.casino.use",ADMIN="snnc.casino.admin";
+    private static final String[] SYMBOLS={"§e★","§b◆","§d●","§a▲","§f■"};
+    private final JavaPlugin plugin;private final CasinoVisual visual;private final CasinoWallet wallet;
+    private final SecureRandom rng=new SecureRandom();
+    private final Map<UUID,Table> tables=new HashMap<>();
+    private final Map<UUID,TextDisplay> rankings=new HashMap<>();
+    private final Map<UUID,Selection> selections=new HashMap<>();
+    private final Map<UUID,Long> clicks=new HashMap<>();
+    private final Set<UUID> dirtyTables=new HashSet<>();
+    private final BukkitTask ticker;private boolean ranksDirty;
+    private static class Selection{
+        UUID table;int stake=10,choice=0,number=0;
+        Selection(UUID table){this.table=table;}
+    }
+    private record Bet(UUID player,String name,int stake,int choice,int number){}
+    private static class Round{
+        final LinkedHashMap<UUID,Bet> bets=new LinkedHashMap<>();
+        int elapsed=0,result=0,crash=100,multiplier=100,safe=0;
+        int[] symbols=new int[3];
+        final List<Integer> deck=new ArrayList<>(),hand=new ArrayList<>(),dealer=new ArrayList<>();
+        final Set<Integer> mines=new HashSet<>(),revealed=new HashSet<>();
+        Bet first(){return bets.values().iterator().next();}
+    }
+    private static class Table{
+        final CasinoVisual.Spec spec;
+        final Map<UUID,Entity> entities=new HashMap<>();
+        final Map<Integer,TextDisplay> labels=new HashMap<>();
+        final Map<Integer,BlockDisplay> tiles=new HashMap<>();
+        TextDisplay status;BlockDisplay ball;Round round;
+        String display;int idle=0;
+        Table(CasinoVisual.Spec spec){this.spec=spec;display=ready(spec.game());}
+    }
+    public CasinoModule(JavaPlugin plugin){
+        this.plugin=plugin;visual=new CasinoVisual(plugin);wallet=new CasinoWallet();
+        for(World w:Bukkit.getWorlds())for(Entity e:w.getEntities())register(e);
+        refreshRanks();for(Table t:tables.values())restore(t);
+        Bukkit.getPluginManager().registerEvents(this,plugin);
+        ticker=Bukkit.getScheduler().runTaskTimer(plugin,this::tick,2,2);
+    }
+    private static String ready(Game game){return "§b§l"+game.title+"\n§7Wybierz stawkę i kliknij POSTAW";}
+    private static void msg(CommandSender p,String s){p.sendMessage("§b§lKasyno §8» §r"+s);}
+    private static void bar(Player p,String s){p.sendActionBar(CasinoVisual.COLORS.deserialize(s));}
+    private static String choice(Game game,Selection s){
+        return switch(game){
+            case ROULETTE->switch(s.choice){case 0->"§cCzerwone";case 1->"§fCzarne";case 2->"§aZero";default->"§bNumer "+s.number;};
+            case DICE->switch(s.choice){case 0->"§b2–6";case 1->"§b8–12";default->"§e7";};
+            default->"§b"+game.title;
+        };
+    }
+    private void state(Player p,Table t,Selection s){
+        bar(p,"§7Saldo §a"+wallet.balance(p.getName())+" PLN §8| §7Stawka §b"+s.stake+" PLN §8| "+choice(t.spec.game(),s));
+    }
+    private Selection selected(Player p,Table t){
+        Selection s=selections.get(p.getUniqueId());
+        if(s==null||!s.table.equals(t.spec.id())){s=new Selection(t.spec.id());selections.put(p.getUniqueId(),s);}return s;
+    }
+    private void register(Entity e){
+        CasinoVisual.Data data=visual.data(e);if(data==null)return;
+        if(data.role().equals(CasinoVisual.RANK)){
+            if(e instanceof TextDisplay text){rankings.put(e.getUniqueId(),text);ranksDirty=true;}return;
+        }
+        CasinoVisual.Spec spec=visual.decode(e,data);if(spec==null)return;
+        Table t=tables.computeIfAbsent(spec.id(),id->new Table(spec));
+        if(!t.spec.equals(spec))return;
+        t.entities.put(e.getUniqueId(),e);
+        String r=data.role();
+        try{
+            if(r.equals(CasinoVisual.STATUS)&&e instanceof TextDisplay d){t.status=d;CasinoVisual.text(d,t.display);}
+            else if(r.equals(CasinoVisual.BALL)&&e instanceof BlockDisplay d)t.ball=d;
+            else if(r.startsWith("label")&&e instanceof TextDisplay d)t.labels.put(Integer.parseInt(r.substring(5)),d);
+            else if(r.startsWith("tile")&&e instanceof BlockDisplay d)t.tiles.put(Integer.parseInt(r.substring(4)),d);
+        }catch(NumberFormatException ignored){}
+        dirtyTables.add(spec.id());
+    }
+    @EventHandler public void load(EntitiesLoadEvent event){
+        for(Entity e:event.getEntities())if(visual.data(e)!=null)register(e);
+    }
+    @EventHandler public void unload(EntitiesUnloadEvent event){
+        for(Entity e:event.getEntities()){
+            CasinoVisual.Data data=visual.data(e);if(data==null)continue;
+            rankings.remove(e.getUniqueId());Table t=tables.get(data.id());if(t==null)continue;
+            t.entities.remove(e.getUniqueId());t.labels.values().removeIf(x->x.getUniqueId().equals(e.getUniqueId()));
+            t.tiles.values().removeIf(x->x.getUniqueId().equals(e.getUniqueId()));
+            if(t.status!=null&&t.status.getUniqueId().equals(e.getUniqueId()))t.status=null;
+            if(t.ball!=null&&t.ball.getUniqueId().equals(e.getUniqueId()))t.ball=null;
+            if(t.round==null&&t.entities.isEmpty())tables.remove(data.id());
+        }
+    }
+    private void status(Table t,String text){t.display=text;if(t.status!=null&&t.status.isValid())CasinoVisual.text(t.status,text);}
+    private void label(Table t,int slot,String text){TextDisplay d=t.labels.get(slot);if(d!=null&&d.isValid())CasinoVisual.text(d,text);}
+    private void tile(Table t,int slot,Material material){BlockDisplay d=t.tiles.get(slot);if(d!=null&&d.isValid()&&d.getBlock().getMaterial()!=material)d.setBlock(material.createBlockData());}
+    private void restore(Table t){
+        if(t.round!=null){
+            if(t.spec.game()==Game.MINES)for(int slot:t.round.revealed){tile(t,slot,Material.GREEN_CONCRETE);label(t,slot,"§a✓");}
+            return;
+        }
+        if(t.idle<=0)status(t,ready(t.spec.game()));
+        for(int i=0;i<25;i++){
+            String text=CasinoVisual.label(t.spec.game(),i);
+            if(!text.isEmpty())label(t,i,text);
+            tile(t,i,CasinoVisual.material(t.spec.game(),i));
+        }
+    }
+    private void refreshRanks(){
+        ranksDirty=false;Map<String,List<CasinoWallet.Entry>> cache=new HashMap<>();
+        rankings.values().removeIf(d->!d.isValid());
+        for(TextDisplay d:rankings.values()){
+            CasinoVisual.Data data=visual.data(d);if(data==null)continue;
+            Game game=data.info().equals("all")?null:Game.parse(data.info());
+            List<CasinoWallet.Entry> list=cache.computeIfAbsent(data.info(),k->wallet.top(game));
+            StringBuilder sb=new StringBuilder("§b§l"+(game==null?"KASYNO":game.title.toUpperCase(Locale.ROOT))+"\n§7Największy zysk netto\n");
+            if(list.isEmpty())sb.append("§7Brak dodatniego wyniku");
+            for(int i=0;i<list.size();i++){var e=list.get(i);if(i>0)sb.append("\n");sb.append("§b").append(i+1).append(". §f").append(e.name()).append(" §8| §a").append(e.profit()).append(" PLN");}
+            CasinoVisual.text(d,sb.toString());
+        }
+    }
+    private void error(Player p,RuntimeException ex){
+        if(ex instanceof IllegalArgumentException)msg(p,"§c"+ex.getMessage());
+        else {plugin.getLogger().log(Level.SEVERE,"Błąd kasyna",ex);msg(p,"§cOperacja nieudana. Sprawdź log serwera.");}
+    }
+    private void panel(PlayerInteractEntityEvent e){
+        if(!(e.getRightClicked() instanceof Interaction hit))return;
+        CasinoVisual.Data data=visual.data(hit);if(data==null||!data.role().startsWith("button"))return;
+        e.setCancelled(true);if(e.getHand()!=EquipmentSlot.HAND)return;
+        Player p=e.getPlayer();
+        if(!p.hasPermission(USE)||hit.getLocation().distanceSquared(p.getLocation())>36)return;
+        long now=System.nanoTime();Long last=clicks.get(p.getUniqueId());
+        if(last!=null&&now-last<250_000_000L)return;clicks.put(p.getUniqueId(),now);
+        Table t=tables.get(data.id());if(t==null||!t.entities.containsKey(hit.getUniqueId()))return;
+        try{
+            int slot=Integer.parseInt(data.role().substring(6));
+            if(slot<0||slot>=25||!CasinoVisual.button(t.spec.game(),slot))return;
+            action(p,t,slot);
+        }catch(RuntimeException ex){error(p,ex);}
+    }
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void interact(PlayerInteractEntityEvent e){panel(e);}
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void interactAt(PlayerInteractAtEntityEvent e){panel(e);}
+    @EventHandler public void quit(PlayerQuitEvent e){selections.remove(e.getPlayer().getUniqueId());clicks.remove(e.getPlayer().getUniqueId());}
+    private void action(Player p,Table t,int slot){
+        Game game=t.spec.game();Selection s=selected(p,t);
+        if(slot>=20){
+            switch(slot){case 20->s.stake=CasinoMath.stake(s.stake,-10);case 21->s.stake=CasinoMath.stake(s.stake,10);case 22->s.stake=CasinoMath.stake(s.stake,100);case 23->s.stake=10;case 24->{bet(p,t,s);return;}default->{}}
+            state(p,t,s);return;
+        }
+        if(game==Game.ROULETTE){
+            if(slot<=17)s.choice=slot-15;
+            else{s.choice=3;s.number=Math.floorMod(s.number+(slot==18?-1:1),37);}
+            state(p,t,s);return;
+        }
+        if(game==Game.DICE){s.choice=slot-15;state(p,t,s);return;}
+        Round r=t.round;if(r==null||!r.bets.containsKey(p.getUniqueId()))throw new IllegalArgumentException("Najpierw postaw własny zakład.");
+        if(game==Game.BLACKJACK){
+            if(slot==15){
+                r.hand.add(draw(r));
+                if(CasinoMath.hand(r.hand)>=21)finishBlackjack(t);else{r.elapsed=0;showBlackjack(t,false);}
+            }else if(slot==16)finishBlackjack(t);
+        }else if(game==Game.MINES){
+            if(slot==17){if(r.safe==0)throw new IllegalArgumentException("Odkryj najpierw jedno pole.");finish(t,r,CasinoMath.minePayout(r.first().stake,r.safe),"Odebrano po "+r.safe+" polach");}
+            else if(slot<15){
+                if(r.revealed.contains(slot))throw new IllegalArgumentException("Pole już odkryte.");
+                if(r.mines.contains(slot)){for(int mine:r.mines){tile(t,mine,Material.RED_CONCRETE);label(t,mine,"§c✕");}finish(t,r,0,"Mina!");}
+                else{
+                    r.revealed.add(slot);r.safe++;r.elapsed=0;tile(t,slot,Material.GREEN_CONCRETE);label(t,slot,"§a✓");
+                    if(r.safe==7)finish(t,r,CasinoMath.minePayout(r.first().stake,r.safe),"Wszystkie bezpieczne pola!");
+                    else status(t,"§b§lMines\n§f"+r.first().name+" §8| §a"+r.safe+"/7\n§7Odbierz: §a"+CasinoMath.minePayout(r.first().stake,r.safe)+" PLN");
+                }
+            }
+        }else if(game==Game.CRASH&&slot==17){
+            if(r.multiplier>=r.crash)throw new IllegalArgumentException("Runda zakończona.");
+            finish(t,r,CasinoMath.crashPayout(r.first().stake,r.multiplier),"Odebrano ×"+multiple(r.multiplier));
+        }
+    }
+    private void bet(Player p,Table t,Selection s){
+        Game g=t.spec.game();Round current=t.round;
+        if(current!=null&&(g!=Game.ROULETTE||current.elapsed>=120))throw new IllegalArgumentException("Runda trwa. Poczekaj na jej zakończenie.");
+        if(current!=null&&current.bets.size()>=32)throw new IllegalArgumentException("Limit 32 zakładów w rundzie.");
+        if(t.status==null||!t.status.isValid())throw new IllegalArgumentException("Stanowisko nie jest w pełni wczytane.");
+        // Precompute the result before reserving any money. A bet is irrevocably locked until settlement.
+        Round fresh=current==null?new Round():current;
+        if(current==null){
+            switch(g){
+                case ROULETTE->fresh.result=rng.nextInt(37);
+                case SLOTS->{for(int i=0;i<3;i++)fresh.symbols[i]=rng.nextInt(SYMBOLS.length);}
+                case DICE->{fresh.symbols[0]=1+rng.nextInt(6);fresh.symbols[1]=1+rng.nextInt(6);}
+                case BLACKJACK->{for(int i=0;i<52;i++)fresh.deck.add(i);Collections.shuffle(fresh.deck,rng);fresh.hand.add(draw(fresh));fresh.dealer.add(draw(fresh));fresh.hand.add(draw(fresh));fresh.dealer.add(draw(fresh));}
+                case MINES->{List<Integer> cells=new ArrayList<>(List.of(1,2,3,6,7,8,11,12,13));Collections.shuffle(cells,rng);fresh.mines.addAll(cells.subList(0,2));}
+                case CRASH->fresh.crash=CasinoMath.crashTarget(rng.nextDouble());
+            }
+        }
+        wallet.reserve(p.getName(),s.stake);
+        Bet placed=new Bet(p.getUniqueId(),p.getName(),s.stake,s.choice,s.number);
+        fresh.bets.put(p.getUniqueId(),placed);
+        t.round=fresh;
+        if(current==null){t.idle=0;for(int i=0;i<25;i++){tile(t,i,CasinoVisual.material(g,i));String text=CasinoVisual.label(g,i);if(!text.isEmpty())label(t,i,text);}}
+        msg(p,"§aZakład przyjęty: §f"+s.stake+" PLN §8| "+choice(g,s));p.playSound(p.getLocation(),Sound.BLOCK_NOTE_BLOCK_PLING,.45f,1.3f);
+        if(g==Game.ROULETTE)status(t,"§b§lRuletka\n§7Zakłady: §f"+fresh.bets.size()+" §8| §b"+Math.max(1,(120-fresh.elapsed+19)/20)+" s");
+        else if(g==Game.BLACKJACK){showBlackjack(t,false);if(CasinoMath.hand(fresh.hand)==21||CasinoMath.hand(fresh.dealer)==21)finishBlackjack(t);}
+        else if(g==Game.MINES)status(t,"§b§lMines\n§f"+placed.name+"\n§7Odkryj bezpieczne pole. 2 miny.");
+        else status(t,"§b§l"+g.title+"\n§f"+placed.name+" §8| §b"+placed.stake+" PLN");
+    }
+    private static int draw(Round r){return r.deck.remove(r.deck.size()-1);}
+    private static String card(int card){return new String[]{"A","2","3","4","5","6","7","8","9","10","J","Q","K"}[card%13]+new String[]{"♠","♥","♦","♣"}[card/13];}
+    private static String cards(List<Integer> cards){return cards.stream().map(CasinoModule::card).reduce((a,b)->a+"  "+b).orElse("");}
+    private void showBlackjack(Table t,boolean reveal){
+        Round r=t.round;
+        for(int i=0;i<5;i++){
+            boolean dealer=i<r.dealer.size();
+            label(t,i,dealer?(i==0||reveal?"§f"+card(r.dealer.get(i)):"§8?"):"§7·");
+            tile(t,i,dealer?Material.WHITE_CONCRETE:Material.GREEN_TERRACOTTA);
+            boolean hand=i<r.hand.size();
+            label(t,5+i,hand?"§f"+card(r.hand.get(i)):"§b·");
+            tile(t,5+i,hand?Material.LIGHT_BLUE_CONCRETE:Material.GREEN_TERRACOTTA);
+        }
+        status(t,"§b§lBlackjack §8| §f"+r.first().name+"\n§7Krupier: §f"+(reveal?cards(r.dealer)+" ("+CasinoMath.hand(r.dealer)+")":card(r.dealer.get(0))+"  ?")+"\n§7Gracz: §f"+cards(r.hand)+" §b("+CasinoMath.hand(r.hand)+")");
+    }
+    private void finishBlackjack(Table t){
+        Round r=t.round;
+        if(CasinoMath.hand(r.hand)<=21)while(CasinoMath.hand(r.dealer)<17)r.dealer.add(draw(r));
+        int p=CasinoMath.hand(r.hand),d=CasinoMath.hand(r.dealer);
+        int payout=CasinoMath.blackjack(r.first().stake,r.hand,r.dealer);
+        showBlackjack(t,true);
+        String result="Gracz "+p+" | Krupier "+d+"\n§7"+cards(r.hand)+" / "+cards(r.dealer);
+        finish(t,r,payout,result);
+    }
+    private static String multiple(int cents){return String.format(Locale.ROOT,"%.2f",cents/100.0);}
+    private void notify(Bet bet,Game g,int payout){
+        Player p=Bukkit.getPlayer(bet.player);
+        if(p!=null){
+            int net=payout-bet.stake;String result=net>0?"§a+"+net+" PLN":net==0?"§7Zwrot zakładu":"§c"+net+" PLN";
+            msg(p,"§7"+g.title+" §8| "+result+" §8| §7Saldo: §f"+wallet.balance(bet.name)+" PLN");
+            bar(p,result+" §8| §7Saldo: §a"+wallet.balance(bet.name)+" PLN");
+            p.playSound(p.getLocation(),net>0?Sound.ENTITY_EXPERIENCE_ORB_PICKUP:Sound.BLOCK_NOTE_BLOCK_BASS,.55f,net>0?1.5f:.8f);
+        }
+        if(payout-bet.stake>=100)Bukkit.broadcastMessage("§b§lKasyno §8» §f"+bet.name+" §7wygrał §a"+(payout-bet.stake)+" PLN §7— "+g.title);
+    }
+    private void finish(Table t,Round r,int payout,String result){
+        Bet b=r.first();wallet.settle(b.name,b.stake,payout,t.spec.game());
+        // Remove the reservation from memory before sending cosmetic notifications.
+        r.bets.remove(b.player);t.round=null;t.idle=100;ranksDirty=true;
+        status(t,"§b§l"+t.spec.game().title+"\n§f"+result+"\n"+(payout>b.stake?"§aWygrana "+payout+" PLN":payout==b.stake?"§7Zwrot "+payout+" PLN":"§cPrzegrana"));
+        notify(b,t.spec.game(),payout);
+    }
+    private void roulette(Table t,Round r){
+        if(r.elapsed<120){
+            if(r.elapsed%20==0)status(t,"§b§lRuletka\n§7Zakłady: §f"+r.bets.size()+" §8| §b"+(120-r.elapsed)/20+" s");
+            return;
+        }
+        int animation=r.elapsed-120;
+        if(animation<80){
+            double f=animation/80.0;double position=(37*4+r.result)*(1-Math.pow(1-f,3));
+            visual.ball(t.ball,t.spec,position);
+            if(animation==0)status(t,"§b§lRuletka\n§7Zakłady zamknięte • Losowanie");
+            return;
+        }
+        visual.ball(t.ball,t.spec,r.result);int n=CasinoMath.WHEEL[r.result];
+        for(Bet b:new ArrayList<>(r.bets.values())){
+            int payout=CasinoMath.roulette(b.stake,b.choice,b.number,n);
+            wallet.settle(b.name,b.stake,payout,Game.ROULETTE);r.bets.remove(b.player);notify(b,Game.ROULETTE,payout);
+        }
+        t.round=null;t.idle=120;ranksDirty=true;status(t,"§b§lRuletka\n"+(n==0?"§a":CasinoMath.red(n)?"§c":"§f")+"§l"+n+" "+CasinoMath.color(n));
+    }
+    private void tickTable(Table t){
+        Round r=t.round;
+        if(r==null){if(t.idle>0&&(t.idle-=2)<=0)restore(t);return;}
+        r.elapsed+=2;
+        Game g=t.spec.game();
+        switch(g){
+            case ROULETTE->roulette(t,r);
+            case SLOTS->{
+                if(r.elapsed<60){if(r.elapsed%6==0)for(int j=0;j<3;j++)label(t,6+j,SYMBOLS[rng.nextInt(SYMBOLS.length)]);}
+                else{for(int j=0;j<3;j++)label(t,6+j,SYMBOLS[r.symbols[j]]);finish(t,r,CasinoMath.slots(r.first().stake,r.symbols[0],r.symbols[1],r.symbols[2]),SYMBOLS[r.symbols[0]]+" "+SYMBOLS[r.symbols[1]]+" "+SYMBOLS[r.symbols[2]]);}
+            }
+            case DICE->{
+                if(r.elapsed<50){if(r.elapsed%6==0){label(t,6,"§f"+(1+rng.nextInt(6)));label(t,8,"§f"+(1+rng.nextInt(6)));}}
+                else{label(t,6,"§f"+r.symbols[0]);label(t,8,"§f"+r.symbols[1]);int sum=r.symbols[0]+r.symbols[1];finish(t,r,CasinoMath.dice(r.first().stake,r.first().choice,sum),r.symbols[0]+" + "+r.symbols[1]+" = "+sum);}
+            }
+            case BLACKJACK->{if(r.elapsed>=600)finishBlackjack(t);}
+            case MINES->{if(r.elapsed>=600){int payout=CasinoMath.minePayout(r.first().stake,r.safe);finish(t,r,payout,"Koniec czasu");}}
+            case CRASH->{
+                int next=100+r.elapsed/2*4;
+                if(next>=r.crash){r.multiplier=r.crash;label(t,7,"§c×"+multiple(r.crash));tile(t,7,Material.RED_CONCRETE);finish(t,r,0,"Crash ×"+multiple(r.crash));}
+                else{
+                    r.multiplier=next;
+                    if(r.elapsed%4==0){label(t,7,"§a×"+multiple(next));status(t,"§b§lCrash\n§a§l×"+multiple(next)+"\n§7Odbierz §f"+CasinoMath.crashPayout(r.first().stake,next)+" PLN");}
+                }
+            }
+        }
+    }
+    private void tick(){
+        for(UUID id:new ArrayList<>(dirtyTables)){
+            Table t=tables.get(id);dirtyTables.remove(id);
+            if(t!=null)try{restore(t);}catch(RuntimeException e){plugin.getLogger().log(Level.WARNING,"Błąd odświeżenia stołu",e);}
+        }
+        for(Table t:new ArrayList<>(tables.values())){
+            try{if(t.round!=null||t.idle>0) tickTable(t);}
+            catch(RuntimeException e){
+                plugin.getLogger().log(Level.SEVERE,"Błąd rundy "+t.spec.id(),e);
+                refund(t);
+            }
+            if(t.round==null&&t.entities.isEmpty())tables.remove(t.spec.id());
+        }
+        if(ranksDirty)try{refreshRanks();}catch(RuntimeException e){ranksDirty=false;plugin.getLogger().log(Level.WARNING,"Błąd rankingu",e);}
+    }
+    private void refund(Table t){
+        Round r=t.round;if(r==null)return;
+        for(Bet b:new ArrayList<>(r.bets.values())){
+            try{if(wallet.pending(b.name)==b.stake){wallet.settle(b.name,b.stake,b.stake,null);Player p=Bukkit.getPlayer(b.player);if(p!=null)msg(p,"§eRunda przerwana. Zwrócono "+b.stake+" PLN.");}}
+            catch(RuntimeException e){plugin.getLogger().log(Level.SEVERE,"Nie zwrócono rezerwacji "+b.name+"; pozostaje do odzyskania.",e);}
+        }
+        t.round=null;t.idle=0;try{restore(t);}catch(RuntimeException ex){plugin.getLogger().log(Level.WARNING,"Błąd odświeżenia stołu",ex);}
+    }
+    public boolean command(CommandSender sender,String command,String[] args){
+        try{
+            if(command.equals("casino")){
+                if(!(sender instanceof Player p)||!p.hasPermission(USE))throw new IllegalArgumentException("Brak dostępu.");
+                if(args.length==1&&args[0].equalsIgnoreCase("claim"))msg(p,"§aOdebrano zaległe środki: "+wallet.claim(p.getName())+" PLN.");
+                else msg(p,"§7Kliknij pola fizycznej maszyny PPM. §7/casino claim — odbiór odroczonych środków.");
+                return true;
+            }
+            if(!sender.hasPermission(ADMIN))throw new IllegalArgumentException("Nie masz uprawnień.");
+            if(!(sender instanceof Player p))throw new IllegalArgumentException("Ta komenda wymaga gracza.");
+            if(args.length==2&&args[0].equalsIgnoreCase("create")){
+                CasinoVisual.Spec spec=visual.spec(p,Game.parse(args[1]));
+                List<Entity> spawned=visual.create(spec);spawned.forEach(this::register);
+                msg(p,"§aPostawiono "+spec.game().title+" 5×5. §7ID: "+spec.id().toString().substring(0,8));
+            }else if(args.length==2&&args[0].equalsIgnoreCase("ranking")){
+                Game game=args[1].equalsIgnoreCase("all")?null:Game.parse(args[1]);
+                TextDisplay rank=visual.createRank(p,game);register(rank);refreshRanks();msg(p,"§aPostawiono ranking.");
+            }else if(args.length==1&&args[0].equalsIgnoreCase("remove")){
+                Entity closest=p.getNearbyEntities(6,6,6).stream().filter(e->visual.data(e)!=null)
+                    .min(Comparator.comparingDouble(e->e.getLocation().distanceSquared(p.getLocation()))).orElse(null);
+                if(closest==null)throw new IllegalArgumentException("Brak maszyny lub rankingu w pobliżu.");
+                CasinoVisual.Data data=visual.data(closest);Table t=tables.get(data.id());
+                if(t!=null&&t.round!=null)throw new IllegalArgumentException("Poczekaj na zakończenie rundy.");
+                if(t!=null)for(int i=0;i<25;i++){Location l=t.spec.tile(i);if(!t.spec.world().isChunkLoaded(l.getBlockX()>>4,l.getBlockZ()>>4))throw new IllegalArgumentException("Wczytaj cały obszar maszyny przed usunięciem.");}
+                int n=0;for(Entity e:p.getWorld().getEntities()){CasinoVisual.Data d=visual.data(e);if(d!=null&&d.id().equals(data.id())){rankings.remove(e.getUniqueId());e.remove();n++;}}
+                tables.remove(data.id());msg(p,"§aUsunięto "+n+" elementów.");
+            }else msg(p,"§7/casinoadmin create <roulette|slots|dice|blackjack|mines|crash>\n§7/casinoadmin ranking <all|gra>\n§7/casinoadmin remove");
+        }catch(IllegalArgumentException ex){msg(sender,"§c"+ex.getMessage());}
+        catch(RuntimeException ex){plugin.getLogger().log(Level.WARNING,"Błąd komendy kasyna",ex);msg(sender,"§cOperacja nieudana.");}
+        return true;
+    }
+    public List<String> complete(CommandSender s,String name,String[] a){
+        List<String> opts=List.of();if(a.length==0)return opts;
+        if(name.equals("casino")&&a.length==1)opts=List.of("claim");
+        else if(name.equals("casinoadmin")&&s.hasPermission(ADMIN)){
+            if(a.length==1)opts=List.of("create","ranking","remove");
+            else if(a.length==2&&Set.of("create","ranking").contains(a[0])){
+                List<String> all=new ArrayList<>();if(a[0].equals("ranking"))all.add("all");
+                for(Game g:Game.values())all.add(g.name().toLowerCase(Locale.ROOT));opts=all;
+            }
+        }
+        String prefix=a[a.length-1].toLowerCase(Locale.ROOT);return opts.stream().filter(x->x.startsWith(prefix)).toList();
+    }
+    public void disable(){ticker.cancel();for(Table t:new ArrayList<>(tables.values()))refund(t);}
+}

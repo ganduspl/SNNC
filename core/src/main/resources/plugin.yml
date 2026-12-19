@@ -42,7 +42,25 @@ commands:
     description: Administracja bankomatami
     usage: /atmadmin <create|remove|inspect>
     permission: snnc.atm.admin
+  casino:
+    description: Pomoc kasyna i odbior srodkow
+    usage: /casino [claim]
+    permission: snnc.casino.use
+  casinoadmin:
+    description: Stawianie maszyn oraz rankingow
+    usage: /casinoadmin <create|ranking|remove>
+    permission: snnc.casino.admin
+  snncrestart:
+    description: Zaplanuj restart serwera
+    usage: /snncrestart <sekundy|cancel|status>
+    permission: snnc.restart.admin
 permissions:
+  snnc.casino.use:
+    default: true
+  snnc.casino.admin:
+    default: op
+  snnc.restart.admin:
+    default: op
   snnc.atm.use:
     default: true
   snnc.atm.admin:
