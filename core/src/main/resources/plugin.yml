@@ -33,7 +33,20 @@ commands:
     usage: /snnctext
     aliases: [napis]
     permission: snnc.text.admin
+  atm:
+    description: Otworz menu bankomatu w poblizu
+    usage: /atm
+    aliases: [bankomat]
+    permission: snnc.atm.use
+  atmadmin:
+    description: Administracja bankomatami
+    usage: /atmadmin <create|remove|inspect>
+    permission: snnc.atm.admin
 permissions:
+  snnc.atm.use:
+    default: true
+  snnc.atm.admin:
+    default: op
   snnc.text.admin:
     default: op
   snnc.creative.use:

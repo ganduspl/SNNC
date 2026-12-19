@@ -21,3 +21,10 @@ tasks.register('textTest', JavaExec) {
 }
 check.dependsOn textTest
 test.dependsOn textTest
+tasks.register('bankTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'pl.gandus.snnc.bank.BankTransactionsTest'
+}
+check.dependsOn bankTest
+test.dependsOn bankTest
