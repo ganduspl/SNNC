@@ -69,7 +69,7 @@ final class WallPanel {
         }
         // Avoid overlapping panels, but never delete an old command-block panel automatically.
         for(Entity e:w.getNearbyEntities(origin,2.4,2.4,2.4)){
-            if(!own(e)&&!e.getScoreboardTags().contains("snnc_atm_wall")&&!e.getScoreboardTags().contains("cr_panel")&&!e.getScoreboardTags().contains("snnc_rental_kiosk"))continue;
+            if(!own(e)&&!e.getScoreboardTags().contains("snnc_atm_wall")&&!e.getScoreboardTags().contains("cr_panel")&&!e.getScoreboardTags().contains("snnc_rental_kiosk")&&!e.getScoreboardTags().contains("snnc_we_wall")&&!e.getScoreboardTags().contains("snnc_we_kiosk"))continue;
             Vector diff=e.getLocation().toVector().subtract(origin.toVector());
             double vertical=Math.abs(diff.getY()), horizontal=Math.abs(diff.getX()*rightX+diff.getZ()*rightZ), depth=diff.dot(normal);
             if(vertical<1.6&&horizontal<1.6&&depth>=.35&&depth<=1.2)

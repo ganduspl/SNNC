@@ -77,3 +77,11 @@ tasks.register('physicalWorkTest', JavaExec) {
 }
 check.dependsOn physicalWorkTest
 test.dependsOn physicalWorkTest
+
+tasks.register('worldEditTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'pl.gandus.snnc.creative.WorldEditAccessTest'
+}
+check.dependsOn worldEditTest
+test.dependsOn worldEditTest

@@ -26,9 +26,20 @@ final class RpRules {
     static boolean supply(Kind k){return switch(k){case SOIL,SEED,WATER,CELL,CATALYST->true;default->false;};}
     static boolean belongs(Job j,Kind k){return k==Kind.POWER||(j==Job.GROW?List.of(Kind.PLANTER,Kind.ROLLER,Kind.SOIL,Kind.SEED,Kind.WATER).contains(k):List.of(Kind.REACTOR,Kind.FINISHER,Kind.CELL,Kind.CATALYST).contains(k));}
     static boolean shop(Kind k){return switch(k){case CRYSTAL,JOINT,VAPE,VAPE_RED,VAPE_BLUE,BLINKER,CIGARETTE->true;default->false;};}
-    static int maxUses(Kind k){return switch(k){case VAPE->12;case VAPE_RED,VAPE_BLUE->18;case BLINKER->24;default->1;};}
+    static int maxUses(Kind k){return switch(k){case VAPE->12;case VAPE_RED,VAPE_BLUE->18;case BLINKER->24;case JOINT->5;case CIGARETTE->4;default->1;};}
     static boolean device(Kind k){return maxUses(k)>1;}
     static int nextUses(Kind k,int remaining){if(!device(k)||remaining<1||remaining>maxUses(k))throw new IllegalArgumentException("Nieważna trwałość.");return remaining-1;}
+    // Server game ticks, not a physical dose or timing model.
+    static final int HOLD_GAP=8, HOLD_STEP=10, HOLD_CAP=4;
+    static int holdUnits(long elapsedTicks,int remaining){
+        if(elapsedTicks<0||remaining<1)throw new IllegalArgumentException("Nieważny czas lub przedmiot.");
+        return Math.min(remaining,1+(int)Math.min(HOLD_CAP-1,elapsedTicks/HOLD_STEP));
+    }
+    static int effectTicks(Kind k,int units){
+        if(!device(k)||units<1||units>HOLD_CAP)throw new IllegalArgumentException("Nieważny efekt gry.");
+        int base=switch(k){case JOINT->240;case BLINKER->220;case CIGARETTE->90;default->120;};
+        return base+units*30;
+    }
     static int durabilityDamage(int maxDurability,int remaining,int total){
         if(maxDurability<=0||total<=0||remaining<1||remaining>total)throw new IllegalArgumentException("Nieważna trwałość.");
         return Math.min(maxDurability-1,(int)((long)maxDurability*(total-remaining)/total));

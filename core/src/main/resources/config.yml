@@ -18,3 +18,15 @@ creative:
     radius: 5.0
   # Stary panel cr_panel + cr_b1 ... cr_b9 może być nadal używany.
   legacy-interactions: true
+
+
+# Wypozyczalnia WorldEdit: oddzielny czas i saldo jak Creative.
+# Nie nadaje OP, uprawnien administratora ani obejscia limitow WorldEdit.
+worldedit-rental:
+  enabled: true
+  prices:
+    '1': 5
+    '5': 20
+    '10': 35
+    '30': 90
+    '60': 150

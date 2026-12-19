@@ -3,6 +3,7 @@ version: '${version}'
 main: pl.gandus.snnc.core.CorePlugin
 api-version: '1.20'
 author: ganduspl
+softdepend: [WorldEdit]
 description: Glowny plugin serwera SNNC - ekonomia i creative
 commands:
   snnc:
@@ -28,6 +29,16 @@ commands:
     description: Administracja Creative
     usage: /creativeadmin <reload|bypass|add|panel|kiosk|removepanel>
     permission: snnc.creative.admin
+  werent:
+    description: Wypozyczalnia WorldEdit
+    usage: /werent [buy|status|pause|resume|end]
+    aliases: [werental, wynajemwe]
+    permission: snnc.werent.use
+  werentadmin:
+    description: Administracja wypozyczalnia WorldEdit
+    usage: /werentadmin <reload|bypass|add|panel|kiosk|removepanel>
+    aliases: [weadmin]
+    permission: snnc.werent.admin
   snnctext:
     description: Edytor napisow 3D
     usage: /snnctext
@@ -73,6 +84,12 @@ commands:
     usage: /rpadmin <zone|dealer|jail|exit|release|raid>
     permission: snnc.rp.admin
 permissions:
+  snnc.werent.use:
+    default: true
+  snnc.werent.admin:
+    default: op
+  snnc.werent.bypass:
+    default: false
   snnc.rp.use:
     default: true
   snnc.rp.admin:

@@ -10,6 +10,7 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import pl.gandus.snnc.economy.Economy;
 import pl.gandus.snnc.creative.CreativeRental;
+import pl.gandus.snnc.creative.WorldEditRental;
 import pl.gandus.snnc.economy.MoneyMath;
 import pl.gandus.snnc.text.TextEditor;
 import pl.gandus.snnc.bank.BankModule;
@@ -25,6 +26,7 @@ public final class CorePlugin extends JavaPlugin implements Listener {
     private static final String ADMIN = "snnc.economy.admin";
     private Economy economy;
     private CreativeRental creative;
+    private WorldEditRental worldedit;
     private TextEditor textEditor;
     private BankModule bank;
     private CasinoModule casino;
@@ -50,6 +52,8 @@ public final class CorePlugin extends JavaPlugin implements Listener {
             catch (RuntimeException e) { getLogger().log(Level.SEVERE, "Bank niedostępny.", e); }
             try { saveDefaultConfig(); creative = new CreativeRental(this, economy); }
             catch (RuntimeException e) { getLogger().log(Level.SEVERE, "Creative Rental niedostępne.", e); }
+            try { worldedit = new WorldEditRental(this,economy); }
+            catch (RuntimeException e) { getLogger().log(Level.SEVERE, "WorldEdit Rental niedostępne.", e); }
             try { jobs = new JobModule(this,economy); }
             catch (RuntimeException e) { getLogger().log(Level.SEVERE, "Prace niedostępne.", e); }
             try { rp=new RpModule(this,economy); }
@@ -105,8 +109,13 @@ public final class CorePlugin extends JavaPlugin implements Listener {
                 + " §8| §7Prace: " + (jobs != null ? "§awłączone" : "§cwyłączone")
                 + " §8| §7Podziemie: " + (rp!=null?"§awłączone":"§cwyłączone")
                 + " §8| §7Bank: " + (bank != null ? "§awłączony" : "§cwyłączony")
-                + " §8| §7Creative: " + (creative != null && creative.running() ? "§awłączone" : "§cwyłączone"));
+                + " §8| §7Creative: " + (creative != null && creative.running() ? "§awłączone" : "§cwyłączone")
+                + " §8| §7WorldEdit: " + (worldedit!=null&&worldedit.running()?"§awłączone":"§cwyłączone"));
             return true;
+        }
+        if (Set.of("werent", "werentadmin").contains(cmd.getName())) {
+            if (worldedit == null) { message(sender,"WorldEdit","§cWypożyczalnia niedostępna.");return true; }
+            return worldedit.command(sender,cmd.getName(),args);
         }
         if (Set.of("creative", "creativeadmin").contains(cmd.getName())) {
             if (creative == null) { message(sender, "Creative", "§cCreative niedostępne. Sprawdź log serwera."); return true; }
@@ -164,6 +173,7 @@ public final class CorePlugin extends JavaPlugin implements Listener {
         if(Set.of("praca","jobadmin").contains(cmd.getName()))return jobs==null?List.of():jobs.complete(sender,cmd.getName(),args);
         if(Set.of("casino","casinoadmin").contains(cmd.getName()))return casino==null?List.of():casino.complete(sender,cmd.getName(),args);
         if(Set.of("atm","atmadmin").contains(cmd.getName())) return bank == null ? List.of() : bank.complete(sender,cmd.getName(),args);
+        if(Set.of("werent","werentadmin").contains(cmd.getName()))return worldedit==null?List.of():worldedit.complete(sender,cmd.getName(),args);
         if (Set.of("creative","creativeadmin").contains(cmd.getName()))
             return creative == null ? List.of() : creative.complete(sender,cmd.getName(),args);
         List<String> options = List.of();
@@ -178,7 +188,7 @@ public final class CorePlugin extends JavaPlugin implements Listener {
         String prefix = args[args.length - 1].toLowerCase(Locale.ROOT);
         return options.stream().filter(x -> x.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();
     }
-    @Override public void onDisable() { if(rp!=null)rp.disable(); if(jobs!=null)jobs.disable(); if(restart!=null)restart.stop(); if(casino!=null)casino.disable(); if (bank != null) bank.disable(); if (creative != null) creative.disable(); }
+    @Override public void onDisable() { if(rp!=null)rp.disable(); if(jobs!=null)jobs.disable(); if(restart!=null)restart.stop(); if(casino!=null)casino.disable(); if (bank != null) bank.disable(); if (creative != null) creative.disable(); if(worldedit!=null)worldedit.disable(); }
     private List<String> visiblePlayers(CommandSender sender) {
         return Bukkit.getOnlinePlayers().stream()
             .filter(p -> !(sender instanceof Player viewer) || viewer.canSee(p))

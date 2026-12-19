@@ -33,6 +33,20 @@ public class RpRulesTest {
             }
         }
         check(!shop(Kind.HERB));check(!shop(Kind.MIST));check(!shop(Kind.SPARK));check(!contraband(Kind.BATCH));check(!kit(Kind.BATCH));check(contraband(Kind.JOINT));
+        for(Kind k:Kind.values())if(device(k)){
+            int remaining=maxUses(k);
+            for(int t=0;t<120;t++){
+                int n=holdUnits(t,remaining);
+                check(n>=1&&n<=HOLD_CAP&&n<=remaining);
+                if(t>0)check(n>=holdUnits(t-1,remaining));
+                check(effectTicks(k,n)>0);
+            }
+            check(holdUnits(0,remaining)==1);
+            check(holdUnits(100,1)==1);
+        }
+        check(maxUses(Kind.JOINT)>1&&maxUses(Kind.CIGARETTE)>1);
+        check(effectTicks(Kind.JOINT,1)>effectTicks(Kind.VAPE,1));
+        check(effectTicks(Kind.BLINKER,1)>effectTicks(Kind.VAPE,1));
         System.out.println("RpRulesTest OK: "+checks+" checks");
     }
 }
