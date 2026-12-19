@@ -28,7 +28,14 @@ commands:
     description: Administracja Creative
     usage: /creativeadmin <reload|bypass|add|panel|kiosk|removepanel>
     permission: snnc.creative.admin
+  snnctext:
+    description: Edytor napisow 3D
+    usage: /snnctext
+    aliases: [napis]
+    permission: snnc.text.admin
 permissions:
+  snnc.text.admin:
+    default: op
   snnc.creative.use:
     default: true
   snnc.creative.admin:

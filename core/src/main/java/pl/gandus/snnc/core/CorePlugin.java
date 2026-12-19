@@ -11,6 +11,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import pl.gandus.snnc.economy.Economy;
 import pl.gandus.snnc.creative.CreativeRental;
 import pl.gandus.snnc.economy.MoneyMath;
+import pl.gandus.snnc.text.TextEditor;
 import java.text.NumberFormat;
 import java.util.*;
 import java.util.logging.Level;
@@ -19,7 +20,9 @@ public final class CorePlugin extends JavaPlugin implements Listener {
     private static final String ADMIN = "snnc.economy.admin";
     private Economy economy;
     private CreativeRental creative;
+    private TextEditor textEditor;
     @Override public void onEnable() {
+        textEditor = new TextEditor(this);
         try {
             economy = new Economy();
             for (Player p : Bukkit.getOnlinePlayers()) economy.initialize(p);
@@ -57,6 +60,7 @@ public final class CorePlugin extends JavaPlugin implements Listener {
         if (!sender.hasPermission(ADMIN)) throw new IllegalArgumentException("Nie masz uprawnień.");
     }
     @Override public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
+        if (cmd.getName().equals("snnctext")) return textEditor.command(sender,args);
         if (cmd.getName().equals("snnc")) {
             message(sender, "§aCore działa. §7Wersja: §f" + getDescription().getVersion()
                 + " §8| §7Economy: " + (economy != null ? "§awłączone" : "§cwyłączone")
@@ -113,6 +117,7 @@ public final class CorePlugin extends JavaPlugin implements Listener {
         return true;
     }
     @Override public List<String> onTabComplete(CommandSender sender, Command cmd, String alias, String[] args) {
+        if (cmd.getName().equals("snnctext")) return textEditor.complete(sender,args);
         if (Set.of("creative","creativeadmin").contains(cmd.getName()))
             return creative == null ? List.of() : creative.complete(sender,cmd.getName(),args);
         List<String> options = List.of();

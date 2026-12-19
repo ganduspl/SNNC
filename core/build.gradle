@@ -14,3 +14,10 @@ tasks.register('creativeTest', JavaExec) {
 }
 check.dependsOn creativeTest
 test.dependsOn creativeTest
+tasks.register('textTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'pl.gandus.snnc.text.TextOptionsTest'
+}
+check.dependsOn textTest
+test.dependsOn textTest
