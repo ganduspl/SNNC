@@ -1,1 +1,9 @@
 jar { archiveFileName = 'SNNC-Core.jar' }
+tasks.register('economyTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'pl.gandus.snnc.economy.MoneyMathTest'
+}
+check.dependsOn economyTest
+test.enabled = false
+test.dependsOn economyTest

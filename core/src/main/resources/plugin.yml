@@ -3,8 +3,25 @@ version: '${version}'
 main: pl.gandus.snnc.core.CorePlugin
 api-version: '1.20'
 author: ganduspl
-description: Glowny plugin serwera SNNC
+description: Glowny plugin serwera SNNC - ekonomia
 commands:
   snnc:
     description: Status SNNC-Core
     usage: /snnc
+  saldo:
+    description: Sprawdz saldo
+    usage: /saldo [gracz]
+    permission: snnc.economy.use
+  przelew:
+    description: Przelej PLN innemu graczowi
+    usage: /przelew <gracz> <kwota>
+    permission: snnc.economy.use
+  snncmoney:
+    description: Administracja saldami
+    usage: /snncmoney <set|add|remove> <gracz> <kwota>
+    permission: snnc.economy.admin
+permissions:
+  snnc.economy.use:
+    default: true
+  snnc.economy.admin:
+    default: op
