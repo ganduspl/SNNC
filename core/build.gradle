@@ -7,3 +7,10 @@ tasks.register('economyTest', JavaExec) {
 check.dependsOn economyTest
 test.enabled = false
 test.dependsOn economyTest
+tasks.register('creativeTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'pl.gandus.snnc.creative.RentalMathTest'
+}
+check.dependsOn creativeTest
+test.dependsOn creativeTest

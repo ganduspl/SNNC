@@ -3,7 +3,7 @@ version: '${version}'
 main: pl.gandus.snnc.core.CorePlugin
 api-version: '1.20'
 author: ganduspl
-description: Glowny plugin serwera SNNC - ekonomia
+description: Glowny plugin serwera SNNC - ekonomia i creative
 commands:
   snnc:
     description: Status SNNC-Core
@@ -20,7 +20,21 @@ commands:
     description: Administracja saldami
     usage: /snncmoney <set|add|remove> <gracz> <kwota>
     permission: snnc.economy.admin
+  creative:
+    description: Wypozyczalnia Creative
+    usage: /creative [buy|status|pause|resume|end]
+    permission: snnc.creative.use
+  creativeadmin:
+    description: Administracja Creative
+    usage: /creativeadmin <reload|bypass|add|panel|removepanel>
+    permission: snnc.creative.admin
 permissions:
+  snnc.creative.use:
+    default: true
+  snnc.creative.admin:
+    default: op
+  snnc.creative.bypass:
+    default: false
   snnc.economy.use:
     default: true
   snnc.economy.admin:

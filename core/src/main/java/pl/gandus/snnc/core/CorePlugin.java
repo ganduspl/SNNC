@@ -9,6 +9,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import pl.gandus.snnc.economy.Economy;
+import pl.gandus.snnc.creative.CreativeRental;
 import pl.gandus.snnc.economy.MoneyMath;
 import java.text.NumberFormat;
 import java.util.*;
@@ -17,6 +18,7 @@ import java.util.logging.Level;
 public final class CorePlugin extends JavaPlugin implements Listener {
     private static final String ADMIN = "snnc.economy.admin";
     private Economy economy;
+    private CreativeRental creative;
     @Override public void onEnable() {
         try {
             economy = new Economy();
@@ -26,6 +28,10 @@ public final class CorePlugin extends JavaPlugin implements Listener {
         } catch (RuntimeException e) {
             economy = null;
             getLogger().log(Level.SEVERE, "Economy niedostępne — pozostawiono istniejące dane.", e);
+        }
+        if (economy != null) {
+            try { saveDefaultConfig(); creative = new CreativeRental(this, economy); }
+            catch (RuntimeException e) { getLogger().log(Level.SEVERE, "Creative Rental niedostępne.", e); }
         }
         getLogger().info("SNNC-Core " + getDescription().getVersion() + " gotowy.");
     }
@@ -53,8 +59,13 @@ public final class CorePlugin extends JavaPlugin implements Listener {
     @Override public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
         if (cmd.getName().equals("snnc")) {
             message(sender, "§aCore działa. §7Wersja: §f" + getDescription().getVersion()
-                + " §8| §7Economy: " + (economy != null ? "§awłączone" : "§cwyłączone"));
+                + " §8| §7Economy: " + (economy != null ? "§awłączone" : "§cwyłączone")
+                + " §8| §7Creative: " + (creative != null && creative.running() ? "§awłączone" : "§cwyłączone"));
             return true;
+        }
+        if (Set.of("creative", "creativeadmin").contains(cmd.getName())) {
+            if (creative == null) { message(sender, "§cCreative niedostępne. Sprawdź log serwera."); return true; }
+            return creative.command(sender, cmd.getName(), args);
         }
         if (economy == null) { message(sender, "§cEkonomia niedostępna. Sprawdź log serwera."); return true; }
         try {
@@ -102,6 +113,8 @@ public final class CorePlugin extends JavaPlugin implements Listener {
         return true;
     }
     @Override public List<String> onTabComplete(CommandSender sender, Command cmd, String alias, String[] args) {
+        if (Set.of("creative","creativeadmin").contains(cmd.getName()))
+            return creative == null ? List.of() : creative.complete(sender,cmd.getName(),args);
         List<String> options = List.of();
         String name = cmd.getName();
         if (name.equals("snncmoney") && sender.hasPermission(ADMIN)) {
@@ -114,6 +127,7 @@ public final class CorePlugin extends JavaPlugin implements Listener {
         String prefix = args[args.length - 1].toLowerCase(Locale.ROOT);
         return options.stream().filter(x -> x.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();
     }
+    @Override public void onDisable() { if (creative != null) creative.disable(); }
     private List<String> visiblePlayers(CommandSender sender) {
         return Bukkit.getOnlinePlayers().stream()
             .filter(p -> !(sender instanceof Player viewer) || viewer.canSee(p))
