@@ -194,7 +194,7 @@ public final class CasinoModule implements Listener {
         }
     }
     private void bet(Player p,Table t,Selection s){
-        if(p.getScoreboardTags().contains("snnc_job_active"))throw new IllegalArgumentException("Najpierw zakończ pracę.");
+        if((p.getScoreboardTags().contains("snnc_job_active")||p.getScoreboardTags().contains("snnc_rp_active")))throw new IllegalArgumentException("Najpierw zakończ pracę.");
         Game g=t.spec.game();Round current=t.round;
         if(current==null){
             Long until=roundCooldown.get(t.spec.id());

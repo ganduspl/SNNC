@@ -16,6 +16,7 @@ import pl.gandus.snnc.bank.BankModule;
 import pl.gandus.snnc.casino.CasinoModule;
 import pl.gandus.snnc.system.RestartManager;
 import pl.gandus.snnc.jobs.JobModule;
+import pl.gandus.snnc.rp.RpModule;
 import java.text.NumberFormat;
 import java.util.*;
 import java.util.logging.Level;
@@ -29,6 +30,7 @@ public final class CorePlugin extends JavaPlugin implements Listener {
     private CasinoModule casino;
     private RestartManager restart;
     private JobModule jobs;
+    private RpModule rp;
     @Override public void onEnable() {
         textEditor = new TextEditor(this);
         restart = new RestartManager(this);
@@ -50,6 +52,8 @@ public final class CorePlugin extends JavaPlugin implements Listener {
             catch (RuntimeException e) { getLogger().log(Level.SEVERE, "Creative Rental niedostępne.", e); }
             try { jobs = new JobModule(this,economy); }
             catch (RuntimeException e) { getLogger().log(Level.SEVERE, "Prace niedostępne.", e); }
+            try { rp=new RpModule(this,economy); }
+            catch(RuntimeException e){getLogger().log(Level.SEVERE,"Podziemie niedostępne.",e);}
         }
         getLogger().info("SNNC-Core " + getDescription().getVersion() + " gotowy.");
     }
@@ -78,6 +82,10 @@ public final class CorePlugin extends JavaPlugin implements Listener {
     @Override public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
         if (cmd.getName().equals("snnctext")) return textEditor.command(sender,args);
         if(cmd.getName().equals("snncrestart")) return restart.command(sender,args);
+        if(Set.of("czarnyrynek","rpadmin").contains(cmd.getName())){
+            if(rp==null){message(sender,"Podziemie","§cModuł niedostępny.");return true;}
+            return rp.command(sender,cmd.getName(),args);
+        }
         if(Set.of("praca","jobadmin").contains(cmd.getName())) {
             if(jobs==null){message(sender,"Praca","§cPrace niedostępne.");return true;}
             return jobs.command(sender,cmd.getName(),args);
@@ -95,6 +103,7 @@ public final class CorePlugin extends JavaPlugin implements Listener {
                 + " §8| §7Economy: " + (economy != null ? "§awłączone" : "§cwyłączone")
                 + " §8| §7Kasyno: " + (casino != null ? "§awłączone" : "§cwyłączone")
                 + " §8| §7Prace: " + (jobs != null ? "§awłączone" : "§cwyłączone")
+                + " §8| §7Podziemie: " + (rp!=null?"§awłączone":"§cwyłączone")
                 + " §8| §7Bank: " + (bank != null ? "§awłączony" : "§cwyłączony")
                 + " §8| §7Creative: " + (creative != null && creative.running() ? "§awłączone" : "§cwyłączone"));
             return true;
@@ -151,6 +160,7 @@ public final class CorePlugin extends JavaPlugin implements Listener {
     @Override public List<String> onTabComplete(CommandSender sender, Command cmd, String alias, String[] args) {
         if (cmd.getName().equals("snnctext")) return textEditor.complete(sender,args);
         if(cmd.getName().equals("snncrestart")) return sender.hasPermission("snnc.restart.admin")?restart.complete(args):List.of();
+        if(Set.of("czarnyrynek","rpadmin").contains(cmd.getName()))return rp==null?List.of():rp.complete(sender,cmd.getName(),args);
         if(Set.of("praca","jobadmin").contains(cmd.getName()))return jobs==null?List.of():jobs.complete(sender,cmd.getName(),args);
         if(Set.of("casino","casinoadmin").contains(cmd.getName()))return casino==null?List.of():casino.complete(sender,cmd.getName(),args);
         if(Set.of("atm","atmadmin").contains(cmd.getName())) return bank == null ? List.of() : bank.complete(sender,cmd.getName(),args);
@@ -168,7 +178,7 @@ public final class CorePlugin extends JavaPlugin implements Listener {
         String prefix = args[args.length - 1].toLowerCase(Locale.ROOT);
         return options.stream().filter(x -> x.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();
     }
-    @Override public void onDisable() { if(jobs!=null)jobs.disable(); if(restart!=null)restart.stop(); if(casino!=null)casino.disable(); if (bank != null) bank.disable(); if (creative != null) creative.disable(); }
+    @Override public void onDisable() { if(rp!=null)rp.disable(); if(jobs!=null)jobs.disable(); if(restart!=null)restart.stop(); if(casino!=null)casino.disable(); if (bank != null) bank.disable(); if (creative != null) creative.disable(); }
     private List<String> visiblePlayers(CommandSender sender) {
         return Bukkit.getOnlinePlayers().stream()
             .filter(p -> !(sender instanceof Player viewer) || viewer.canSee(p))

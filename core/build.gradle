@@ -63,3 +63,17 @@ tasks.register('jobPuzzleTest', JavaExec) {
 }
 check.dependsOn jobPuzzleTest
 test.dependsOn jobPuzzleTest
+tasks.register('rpTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'pl.gandus.snnc.rp.RpRulesTest'
+}
+check.dependsOn rpTest
+test.dependsOn rpTest
+tasks.register('physicalWorkTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'pl.gandus.snnc.jobs.WorkProgressTest'
+}
+check.dependsOn physicalWorkTest
+test.dependsOn physicalWorkTest

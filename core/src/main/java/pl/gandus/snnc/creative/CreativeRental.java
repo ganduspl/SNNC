@@ -90,7 +90,7 @@ public final class CreativeRental implements Listener {
     private int time(Player p) { return Math.max(0,get(p,"cr_time")); }
     private boolean active(Player p) { return time(p)>0 && get(p,"cr_on")==1; }
     private boolean exempt(Player p) { return p.getScoreboardTags().contains(BYPASS)||p.hasPermission("snnc.creative.bypass"); }
-    private boolean job(Player p) { return p.getScoreboardTags().contains("snnc_job_active")||existing(p,"dino_praca")>0||existing(p,"dino_tryb")>0; }
+    private boolean job(Player p) { return (p.getScoreboardTags().contains("snnc_job_active")||p.getScoreboardTags().contains("snnc_rp_active"))||existing(p,"dino_praca")>0||existing(p,"dino_tryb")>0; }
     private void tell(CommandSender p,String msg) { p.sendMessage("§b§lCreative §8» §r"+msg); }
     private void playerCheck(Player p) {
         if(!running()) throw new IllegalArgumentException("Wypożyczalnia jest wyłączona.");

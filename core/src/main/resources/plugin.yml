@@ -63,7 +63,20 @@ commands:
     description: Tworzenie prac i punktow
     usage: /jobadmin <create|point|shelf|settings|list|remove|repair|delete>
     permission: snnc.jobs.admin
+  czarnyrynek:
+    description: Prace podziemia i przedmioty RP
+    usage: /czarnyrynek <start|stop|buy>
+    aliases: [underworld]
+    permission: snnc.rp.use
+  rpadmin:
+    description: Konfiguracja podziemia
+    usage: /rpadmin <zone|dealer|jail|exit|release|raid>
+    permission: snnc.rp.admin
 permissions:
+  snnc.rp.use:
+    default: true
+  snnc.rp.admin:
+    default: op
   snnc.jobs.use:
     default: true
   snnc.jobs.admin:
