@@ -42,3 +42,10 @@ tasks.register('casinoTest', JavaExec) {
 }
 check.dependsOn casinoTest
 test.dependsOn casinoTest
+tasks.register('layoutTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'pl.gandus.snnc.casino.CasinoLayoutTest'
+}
+check.dependsOn layoutTest
+test.dependsOn layoutTest

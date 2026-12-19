@@ -33,7 +33,7 @@ public final class CasinoModule implements Listener {
     private record Bet(UUID player,String name,int stake,int choice,int number){}
     private static class Round{
         final LinkedHashMap<UUID,Bet> bets=new LinkedHashMap<>();
-        int elapsed=0,result=0,crash=100,multiplier=100,safe=0;
+        int elapsed=0,result=0,crash=100,multiplier=100,safe=0,lastPocket=-1,lastSound=-10;
         int[] symbols=new int[3];
         final List<Integer> deck=new ArrayList<>(),hand=new ArrayList<>(),dealer=new ArrayList<>();
         final Set<Integer> mines=new HashSet<>(),revealed=new HashSet<>();
@@ -44,6 +44,7 @@ public final class CasinoModule implements Listener {
         final Map<UUID,Entity> entities=new HashMap<>();
         final Map<Integer,TextDisplay> labels=new HashMap<>();
         final Map<Integer,BlockDisplay> tiles=new HashMap<>();
+        final Map<Integer,BlockDisplay> dice=new HashMap<>();
         TextDisplay status;BlockDisplay ball;Round round;
         String display;int idle=0;
         Table(CasinoVisual.Spec spec){this.spec=spec;display=ready(spec.game());}
@@ -87,6 +88,7 @@ public final class CasinoModule implements Listener {
             else if(r.equals(CasinoVisual.BALL)&&e instanceof BlockDisplay d)t.ball=d;
             else if(r.startsWith("label")&&e instanceof TextDisplay d)t.labels.put(Integer.parseInt(r.substring(5)),d);
             else if(r.startsWith("tile")&&e instanceof BlockDisplay d)t.tiles.put(Integer.parseInt(r.substring(4)),d);
+            else if(r.startsWith("die")&&e instanceof BlockDisplay d)t.dice.put(Integer.parseInt(r.substring(3)),d);
         }catch(NumberFormatException ignored){}
         dirtyTables.add(spec.id());
     }
@@ -99,6 +101,7 @@ public final class CasinoModule implements Listener {
             rankings.remove(e.getUniqueId());Table t=tables.get(data.id());if(t==null)continue;
             t.entities.remove(e.getUniqueId());t.labels.values().removeIf(x->x.getUniqueId().equals(e.getUniqueId()));
             t.tiles.values().removeIf(x->x.getUniqueId().equals(e.getUniqueId()));
+            t.dice.values().removeIf(x->x.getUniqueId().equals(e.getUniqueId()));
             if(t.status!=null&&t.status.getUniqueId().equals(e.getUniqueId()))t.status=null;
             if(t.ball!=null&&t.ball.getUniqueId().equals(e.getUniqueId()))t.ball=null;
             if(t.round==null&&t.entities.isEmpty())tables.remove(data.id());
@@ -113,6 +116,7 @@ public final class CasinoModule implements Listener {
             return;
         }
         if(t.idle<=0)status(t,ready(t.spec.game()));
+        for(BlockDisplay die:t.dice.values())visual.die(die,0,0,true);
         for(int i=0;i<25;i++){
             String text=CasinoVisual.label(t.spec.game(),i);
             if(!text.isEmpty())label(t,i,text);
@@ -147,7 +151,7 @@ public final class CasinoModule implements Listener {
         Table t=tables.get(data.id());if(t==null||!t.entities.containsKey(hit.getUniqueId()))return;
         try{
             int slot=Integer.parseInt(data.role().substring(6));
-            if(slot<0||slot>=25||!CasinoVisual.button(t.spec.game(),slot))return;
+            if(slot<0||slot>=25||t.spec.layout().index(slot)<0||!CasinoVisual.button(t.spec.game(),slot))return;
             action(p,t,slot);
         }catch(RuntimeException ex){error(p,ex);}
     }
@@ -169,16 +173,16 @@ public final class CasinoModule implements Listener {
         Round r=t.round;if(r==null||!r.bets.containsKey(p.getUniqueId()))throw new IllegalArgumentException("Najpierw postaw własny zakład.");
         if(game==Game.BLACKJACK){
             if(slot==15){
-                r.hand.add(draw(r));
+                r.hand.add(draw(r));sound(t,Sound.ITEM_BOOK_PAGE_TURN,.24f,1.1f);
                 if(CasinoMath.hand(r.hand)>=21)finishBlackjack(t);else{r.elapsed=0;showBlackjack(t,false);}
             }else if(slot==16)finishBlackjack(t);
         }else if(game==Game.MINES){
             if(slot==17){if(r.safe==0)throw new IllegalArgumentException("Odkryj najpierw jedno pole.");finish(t,r,CasinoMath.minePayout(r.first().stake,r.safe),"Odebrano po "+r.safe+" polach");}
             else if(slot<15){
                 if(r.revealed.contains(slot))throw new IllegalArgumentException("Pole już odkryte.");
-                if(r.mines.contains(slot)){for(int mine:r.mines){tile(t,mine,Material.RED_CONCRETE);label(t,mine,"§c✕");}finish(t,r,0,"Mina!");}
+                if(r.mines.contains(slot)){sound(t,Sound.BLOCK_STONE_BREAK,.3f,.8f);for(int mine:r.mines){tile(t,mine,Material.RED_CONCRETE);label(t,mine,"§c✕");}finish(t,r,0,"Mina!");}
                 else{
-                    r.revealed.add(slot);r.safe++;r.elapsed=0;tile(t,slot,Material.GREEN_CONCRETE);label(t,slot,"§a✓");
+                    r.revealed.add(slot);r.safe++;r.elapsed=0;sound(t,Sound.BLOCK_NOTE_BLOCK_PLING,.22f,1.1f);tile(t,slot,Material.GREEN_CONCRETE);label(t,slot,"§a✓");
                     if(r.safe==7)finish(t,r,CasinoMath.minePayout(r.first().stake,r.safe),"Wszystkie bezpieczne pola!");
                     else status(t,"§b§lMines\n§f"+r.first().name+" §8| §a"+r.safe+"/7\n§7Odbierz: §a"+CasinoMath.minePayout(r.first().stake,r.safe)+" PLN");
                 }
@@ -247,7 +251,7 @@ public final class CasinoModule implements Listener {
             int net=payout-bet.stake;String result=net>0?"§a+"+net+" PLN":net==0?"§7Zwrot zakładu":"§c"+net+" PLN";
             msg(p,"§7"+g.title+" §8| "+result+" §8| §7Saldo: §f"+wallet.balance(bet.name)+" PLN");
             bar(p,result+" §8| §7Saldo: §a"+wallet.balance(bet.name)+" PLN");
-            p.playSound(p.getLocation(),net>0?Sound.ENTITY_EXPERIENCE_ORB_PICKUP:Sound.BLOCK_NOTE_BLOCK_BASS,.55f,net>0?1.5f:.8f);
+            try{CasinoEffects.result(p,net);}catch(RuntimeException cosmetic){plugin.getLogger().log(Level.FINE,"Nie odtworzono efektu wyniku",cosmetic);}
         }
         if(payout-bet.stake>=100)Bukkit.broadcastMessage("§b§lKasyno §8» §f"+bet.name+" §7wygrał §a"+(payout-bet.stake)+" PLN §7— "+g.title);
     }
@@ -258,19 +262,27 @@ public final class CasinoModule implements Listener {
         status(t,"§b§l"+t.spec.game().title+"\n§f"+result+"\n"+(payout>b.stake?"§aWygrana "+payout+" PLN":payout==b.stake?"§7Zwrot "+payout+" PLN":"§cPrzegrana"));
         notify(b,t.spec.game(),payout);
     }
+    private void sound(Table t,Sound sound,float volume,float pitch){
+        try{CasinoEffects.click(t.spec,sound,volume,pitch);}catch(RuntimeException cosmetic){plugin.getLogger().log(Level.FINE,"Nie odtworzono dźwięku maszyny",cosmetic);}
+    }
     private void roulette(Table t,Round r){
         if(r.elapsed<120){
             if(r.elapsed%20==0)status(t,"§b§lRuletka\n§7Zakłady: §f"+r.bets.size()+" §8| §b"+(120-r.elapsed)/20+" s");
             return;
         }
         int animation=r.elapsed-120;
-        if(animation<80){
-            double f=animation/80.0;double position=(37*4+r.result)*(1-Math.pow(1-f,3));
+        if(animation<CasinoEffectsMath.WHEEL_TICKS){
+            double position=CasinoEffectsMath.wheelPosition(r.result,animation);
             visual.ball(t.ball,t.spec,position);
+            int pocket=(int)Math.floor(position);
+            if(pocket!=r.lastPocket&&animation-r.lastSound>=4){
+                r.lastPocket=pocket;r.lastSound=animation;
+                sound(t,Sound.BLOCK_STONE_BUTTON_CLICK_ON,.25f,(float)(1.45-.55*animation/CasinoEffectsMath.WHEEL_TICKS));
+            }
             if(animation==0)status(t,"§b§lRuletka\n§7Zakłady zamknięte • Losowanie");
             return;
         }
-        visual.ball(t.ball,t.spec,r.result);int n=CasinoMath.WHEEL[r.result];
+        visual.ball(t.ball,t.spec,r.result);sound(t,Sound.BLOCK_STONE_BUTTON_CLICK_OFF,.33f,.9f);int n=CasinoMath.WHEEL[r.result];
         for(Bet b:new ArrayList<>(r.bets.values())){
             int payout=CasinoMath.roulette(b.stake,b.choice,b.number,n);
             wallet.settle(b.name,b.stake,payout,Game.ROULETTE);r.bets.remove(b.player);notify(b,Game.ROULETTE,payout);
@@ -285,18 +297,18 @@ public final class CasinoModule implements Listener {
         switch(g){
             case ROULETTE->roulette(t,r);
             case SLOTS->{
-                if(r.elapsed<60){if(r.elapsed%6==0)for(int j=0;j<3;j++)label(t,6+j,SYMBOLS[rng.nextInt(SYMBOLS.length)]);}
+                if(r.elapsed<60){if(r.elapsed%6==0){for(int j=0;j<3;j++)label(t,6+j,SYMBOLS[rng.nextInt(SYMBOLS.length)]);sound(t,Sound.BLOCK_NOTE_BLOCK_HAT,.18f,1.2f);}}
                 else{for(int j=0;j<3;j++)label(t,6+j,SYMBOLS[r.symbols[j]]);finish(t,r,CasinoMath.slots(r.first().stake,r.symbols[0],r.symbols[1],r.symbols[2]),SYMBOLS[r.symbols[0]]+" "+SYMBOLS[r.symbols[1]]+" "+SYMBOLS[r.symbols[2]]);}
             }
             case DICE->{
-                if(r.elapsed<50){if(r.elapsed%6==0){label(t,6,"§f"+(1+rng.nextInt(6)));label(t,8,"§f"+(1+rng.nextInt(6)));}}
-                else{label(t,6,"§f"+r.symbols[0]);label(t,8,"§f"+r.symbols[1]);int sum=r.symbols[0]+r.symbols[1];finish(t,r,CasinoMath.dice(r.first().stake,r.first().choice,sum),r.symbols[0]+" + "+r.symbols[1]+" = "+sum);}
+                if(r.elapsed<50){if(r.elapsed%6==0){label(t,6,"§f"+(1+rng.nextInt(6)));label(t,8,"§f"+(1+rng.nextInt(6)));visual.die(t.dice.get(6),r.elapsed,0,false);visual.die(t.dice.get(8),r.elapsed,2,false);sound(t,Sound.BLOCK_BONE_BLOCK_HIT,.30f,.85f+r.elapsed*.012f);}}
+                else{visual.die(t.dice.get(6),0,0,true);visual.die(t.dice.get(8),0,0,true);sound(t,Sound.BLOCK_STONE_HIT,.35f,.85f);label(t,6,"§f"+r.symbols[0]);label(t,8,"§f"+r.symbols[1]);int sum=r.symbols[0]+r.symbols[1];finish(t,r,CasinoMath.dice(r.first().stake,r.first().choice,sum),r.symbols[0]+" + "+r.symbols[1]+" = "+sum);}
             }
             case BLACKJACK->{if(r.elapsed>=600)finishBlackjack(t);}
             case MINES->{if(r.elapsed>=600){int payout=CasinoMath.minePayout(r.first().stake,r.safe);finish(t,r,payout,"Koniec czasu");}}
             case CRASH->{
                 int next=100+r.elapsed/2*4;
-                if(next>=r.crash){r.multiplier=r.crash;label(t,7,"§c×"+multiple(r.crash));tile(t,7,Material.RED_CONCRETE);finish(t,r,0,"Crash ×"+multiple(r.crash));}
+                if(next>=r.crash){sound(t,Sound.BLOCK_NOTE_BLOCK_BASS,.3f,.8f);r.multiplier=r.crash;label(t,7,"§c×"+multiple(r.crash));tile(t,7,Material.RED_CONCRETE);finish(t,r,0,"Crash ×"+multiple(r.crash));}
                 else{
                     r.multiplier=next;
                     if(r.elapsed%4==0){label(t,7,"§a×"+multiple(next));status(t,"§b§lCrash\n§a§l×"+multiple(next)+"\n§7Odbierz §f"+CasinoMath.crashPayout(r.first().stake,next)+" PLN");}
@@ -337,10 +349,10 @@ public final class CasinoModule implements Listener {
             }
             if(!sender.hasPermission(ADMIN))throw new IllegalArgumentException("Nie masz uprawnień.");
             if(!(sender instanceof Player p))throw new IllegalArgumentException("Ta komenda wymaga gracza.");
-            if(args.length==2&&args[0].equalsIgnoreCase("create")){
-                CasinoVisual.Spec spec=visual.spec(p,Game.parse(args[1]));
+            if((args.length==2||args.length==3)&&args[0].equalsIgnoreCase("create")){
+                CasinoVisual.Spec spec=visual.spec(p,Game.parse(args[1]),args.length==3?args[2].toLowerCase(Locale.ROOT):"auto");
                 List<Entity> spawned=visual.create(spec);spawned.forEach(this::register);
-                msg(p,"§aPostawiono "+spec.game().title+" 5×5. §7ID: "+spec.id().toString().substring(0,8));
+                msg(p,"§aPostawiono "+spec.game().title+" "+spec.layout().dimensions()+(spec.wall()?" (ściana)":" (stół)")+". §7ID: "+spec.id().toString().substring(0,8));
             }else if(args.length==2&&args[0].equalsIgnoreCase("ranking")){
                 Game game=args[1].equalsIgnoreCase("all")?null:Game.parse(args[1]);
                 TextDisplay rank=visual.createRank(p,game);register(rank);refreshRanks();msg(p,"§aPostawiono ranking.");
@@ -350,10 +362,10 @@ public final class CasinoModule implements Listener {
                 if(closest==null)throw new IllegalArgumentException("Brak maszyny lub rankingu w pobliżu.");
                 CasinoVisual.Data data=visual.data(closest);Table t=tables.get(data.id());
                 if(t!=null&&t.round!=null)throw new IllegalArgumentException("Poczekaj na zakończenie rundy.");
-                if(t!=null)for(int i=0;i<25;i++){Location l=t.spec.tile(i);if(!t.spec.world().isChunkLoaded(l.getBlockX()>>4,l.getBlockZ()>>4))throw new IllegalArgumentException("Wczytaj cały obszar maszyny przed usunięciem.");}
+                if(t!=null)for(int i=0;i<t.spec.layout().size();i++){Location l=t.spec.cell(i);var support=t.spec.support(i);if(!t.spec.world().isChunkLoaded(support.getX()>>4,support.getZ()>>4)||!t.spec.world().isChunkLoaded(l.getBlockX()>>4,l.getBlockZ()>>4))throw new IllegalArgumentException("Wczytaj cały obszar maszyny przed usunięciem.");}
                 int n=0;for(Entity e:p.getWorld().getEntities()){CasinoVisual.Data d=visual.data(e);if(d!=null&&d.id().equals(data.id())){rankings.remove(e.getUniqueId());e.remove();n++;}}
                 tables.remove(data.id());msg(p,"§aUsunięto "+n+" elementów.");
-            }else msg(p,"§7/casinoadmin create <roulette|slots|dice|blackjack|mines|crash>\n§7/casinoadmin ranking <all|gra>\n§7/casinoadmin remove");
+            }else msg(p,"§7/casinoadmin create <roulette|slots|dice|blackjack|mines|crash> [floor|wall]\n§7/casinoadmin ranking <all|gra>\n§7/casinoadmin remove");
         }catch(IllegalArgumentException ex){msg(sender,"§c"+ex.getMessage());}
         catch(RuntimeException ex){plugin.getLogger().log(Level.WARNING,"Błąd komendy kasyna",ex);msg(sender,"§cOperacja nieudana.");}
         return true;
@@ -366,6 +378,8 @@ public final class CasinoModule implements Listener {
             else if(a.length==2&&Set.of("create","ranking").contains(a[0])){
                 List<String> all=new ArrayList<>();if(a[0].equals("ranking"))all.add("all");
                 for(Game g:Game.values())all.add(g.name().toLowerCase(Locale.ROOT));opts=all;
+            }else if(a.length==3&&a[0].equalsIgnoreCase("create")){
+                try{opts=CasinoLayout.supportsWall(Game.parse(a[1]))?List.of("floor","wall"):List.of("floor");}catch(IllegalArgumentException ignored){}
             }
         }
         String prefix=a[a.length-1].toLowerCase(Locale.ROOT);return opts.stream().filter(x->x.startsWith(prefix)).toList();
