@@ -5,7 +5,9 @@ final class JobMath {
         DINO("Sklep",20,10,1,"job_dino"),
         WAREHOUSE("Magazyn",45,20,1,"job_magazyn"),
         COURIER("Kurier",120,35,1,"job_kurier"),
-        MINE("Kopalnia",30,15,1,"job_kopalnia");
+        MINE("Kopalnia",30,15,1,"job_kopalnia"),
+        TRASH("Śmieciarz",45,20,1,"job_smieciarz"),
+        CLEANER("Sprzątacz",40,18,1,"job_sprzatanie");
         final String title, objective;
         final int seconds, base, bonus;
         Type(String title,int seconds,int base,int bonus,String objective){

@@ -61,7 +61,7 @@ commands:
     permission: snnc.jobs.use
   jobadmin:
     description: Tworzenie prac i punktow
-    usage: /jobadmin <create|point|settings|list|remove|repair|delete>
+    usage: /jobadmin <create|point|shelf|settings|list|remove|repair|delete>
     permission: snnc.jobs.admin
 permissions:
   snnc.jobs.use:

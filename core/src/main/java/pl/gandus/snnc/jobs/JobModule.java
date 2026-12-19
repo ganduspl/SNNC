@@ -9,6 +9,9 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.*;
 import org.bukkit.event.*;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.inventory.*;
+import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.event.player.*;
 import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.event.world.EntitiesUnloadEvent;
@@ -36,7 +39,7 @@ public final class JobModule implements Listener {
     private final JavaPlugin plugin;
     private final Economy economy;
     private final Scoreboard board;
-    private final NamespacedKey pointKey, kindKey, previousKey;
+    private final NamespacedKey pointKey, kindKey, previousKey, cargoKey;
     private final File file;
     private final Map<String,Site> sites=new LinkedHashMap<>();
     private final Map<String,Point> points=new LinkedHashMap<>();
@@ -47,16 +50,18 @@ public final class JobModule implements Listener {
     private final Random rng=new Random();
     private final BukkitTask ticker;
     private record Site(String id,Type type,Pay pay){}
-    private record Point(String id,String site,Role role,UUID world,double x,double y,double z,BlockFace face,Material item){
+    private record Point(String id,String site,Role role,UUID world,double x,double y,double z,BlockFace face,Material item,String shelf){
+        Point(String id,String site,Role role,UUID world,double x,double y,double z,BlockFace face,Material item){this(id,site,role,world,x,y,z,face,item,"");}
         Location location(){World w=Bukkit.getWorld(world);return w==null?null:new Location(w,x,y,z);}
         boolean near(Player p,double distance){Location l=location();return l!=null&&p.getWorld().equals(l.getWorld())&&p.getLocation().distanceSquared(l)<=distance*distance;}
     }
     private record Streak(String site,int count,long last){}
     private static final class Session {
-        final Site site; final Point target,pickup; final long deadline; final BossBar bar;
-        boolean collected; int hits; long lastHit;
-        Session(Site s,Point target,Point pickup,long now,BossBar bar){
-            site=s;this.target=target;this.pickup=pickup;deadline=now+s.pay.seconds()*SECOND;this.bar=bar;collected=pickup==null;
+        final Site site; final Point start,target,pickup; final long deadline; final BossBar bar;
+        boolean collected; long lastHint; BlockDisplay marker; String markerPoint;
+        final UUID token=UUID.randomUUID(); JobPuzzle puzzle; long lastGuiClick;
+        Session(Site s,Point start,Point target,Point pickup,long now,BossBar bar){
+            site=s;this.start=start;this.target=target;this.pickup=pickup;deadline=now+s.pay.seconds()*SECOND;this.bar=bar;collected=pickup==null;
         }
         Point next(){return collected?target:pickup;}
     }
@@ -64,7 +69,7 @@ public final class JobModule implements Listener {
     public JobModule(JavaPlugin plugin,Economy economy){
         this.plugin=plugin;this.economy=economy;
         board=Objects.requireNonNull(Bukkit.getScoreboardManager()).getMainScoreboard();
-        pointKey=new NamespacedKey(plugin,"job_point");kindKey=new NamespacedKey(plugin,"job_kind");previousKey=new NamespacedKey(plugin,"job_previous_mode");
+        pointKey=new NamespacedKey(plugin,"job_point");kindKey=new NamespacedKey(plugin,"job_kind");previousKey=new NamespacedKey(plugin,"job_previous_mode");cargoKey=new NamespacedKey(plugin,"job_cargo");
         file=new File(plugin.getDataFolder(),"jobs.yml");
         for(Type t:Type.values())objective(t.objective);
         objective("job_all");
@@ -106,7 +111,7 @@ public final class JobModule implements Listener {
                 BlockFace face=parse(BlockFace.class,y.getString(k+"face",""));
                 Material item=Material.valueOf(y.getString(k+"item",""));
                 if(!validFace(face)||!item.isItem()||item.isAir())throw new IllegalArgumentException("Nieprawidłowy punkt "+id);
-                points.put(id,new Point(id,s.id,r,world,x,yy,z,face,item));
+                points.put(id,new Point(id,s.id,r,world,x,yy,z,face,item,y.getString(k+"shelf","")));
             }
         }catch(Exception e){throw new IllegalStateException("Nie można wczytać jobs.yml; nie nadpisano pliku.",e);}
     }
@@ -119,7 +124,7 @@ public final class JobModule implements Listener {
         for(Point p:points.values()){
             String k="points."+p.id+".";
             y.set(k+"site",p.site);y.set(k+"role",p.role.name());y.set(k+"world",p.world.toString());
-            y.set(k+"x",p.x);y.set(k+"y",p.y);y.set(k+"z",p.z);y.set(k+"face",p.face.name());y.set(k+"item",p.item.name());
+            y.set(k+"x",p.x);y.set(k+"y",p.y);y.set(k+"z",p.z);y.set(k+"face",p.face.name());y.set(k+"item",p.item.name());if(!p.shelf.isEmpty())y.set(k+"shelf",p.shelf);
         }
         Path tmp=file.toPath().resolveSibling("jobs.yml.tmp");
         try{
@@ -149,14 +154,14 @@ public final class JobModule implements Listener {
     private static String itemName(Material m){
         return switch(m){
             case CHICKEN->"Kurczak";case COD->"Ryba";case MILK_BUCKET->"Mleko";case BREAD->"Chleb";case CARROT->"Marchew";case APPLE->"Jabłko";
-            case PAPER->"Przesyłka";case CHEST->"Paczka";case COAL->"Węgiel";case RAW_IRON->"Żelazo";case RAW_GOLD->"Złoto";case DIAMOND->"Diament";
+            case POTATO->"Ziemniaki";case BEETROOT->"Buraki";case MELON_SLICE->"Arbuz";case SWEET_BERRIES->"Jagody";case PUMPKIN->"Dynia";case PORKCHOP->"Wieprzowina";case BEEF->"Wołowina";case SALMON->"Łosoś";case MUTTON->"Baranina";case RABBIT->"Królik";case EGG->"Jajka";case COOKIE->"Ciastka";case CAKE->"Ciasto";case SUGAR->"Cukier";case WHEAT->"Mąka / zboże";case HONEY_BOTTLE->"Miód";case DRIED_KELP->"Wodorosty";case PAPER->"Przesyłka";case CHEST->"Paczka";case COAL->"Węgiel";case RAW_IRON->"Żelazo";case RAW_GOLD->"Złoto";case DIAMOND->"Diament";
             default->m.name().toLowerCase(Locale.ROOT).replace('_',' ');
         };
     }
     private static Material defaultItem(Type type,Role role){
         if(role==Role.START)return Material.CLOCK;
         if(role==Role.RANKING)return Material.GOLD_INGOT;
-        return switch(type){case DINO->Material.APPLE;case WAREHOUSE->Material.CHEST;case COURIER->Material.PAPER;case MINE->Material.COAL;};
+        return switch(type){case DINO->Material.APPLE;case WAREHOUSE->Material.CHEST;case COURIER->Material.PAPER;case MINE->Material.COAL;case TRASH->Material.COMPOSTER;case CLEANER->Material.BRUSH;};
     }
     private String label(Point p){
         Site s=site(p.site);
@@ -164,10 +169,12 @@ public final class JobModule implements Listener {
             case START->"§b§l"+s.type.title.toUpperCase(Locale.ROOT)+"\n§aRozpocznij pracę\n§7"+s.id;
             case PICKUP->"§e§lODBIÓR\n§f"+itemName(p.item);
             case TARGET->switch(s.type){
-                case DINO->"§a§lREGAŁ\n§f"+itemName(p.item);
+                case DINO->p.shelf.isEmpty()?"§a§lREGAŁ\n§f"+itemName(p.item):"§f"+itemName(p.item);
                 case WAREHOUSE->"§b§lODŁÓŻ\n§f"+itemName(p.item);
                 case COURIER->"§b§lADRES DOSTAWY\n§7"+p.id;
                 case MINE->"§b§lWYDOBYCIE\n§f"+itemName(p.item);
+                case TRASH->"§a§lSORTOWNIA\n§7Segregacja odpadów";
+                case CLEANER->"§b§lSPRZĄTANIE\n§7Wyczyść stanowisko";
             };
             case RANKING->"§b§l"+s.type.title;
         };
@@ -187,7 +194,7 @@ public final class JobModule implements Listener {
             Location text=outward(p,floor?1.05:.10).add(0,floor?0:.30,0);
             if(!floor)text.setDirection(p.face.getDirection());
             if(p.role==Role.RANKING){text=outward(p,.08).add(0,-.8,0);if(!floor)text.setDirection(p.face.getDirection());}
-            TextDisplay d=w.spawn(text,TextDisplay.class,e->{mark(e,p,"text");format(e,p,label(p),p.role==Role.RANKING?.78f:.48f);});
+            TextDisplay d=w.spawn(text,TextDisplay.class,e->{mark(e,p,"text");format(e,p,label(p),p.role==Role.RANKING?.78f:p.shelf.isEmpty()?.48f:.35f);});
             created.add(d);register(d);
             if(p.role!=Role.RANKING){
                 Location icon=outward(p,floor?.44:.18).add(0,floor?0:-.16,0);
@@ -205,6 +212,45 @@ public final class JobModule implements Listener {
     private void removeEntities(String id){
         for(World w:Bukkit.getWorlds())for(Entity e:w.getEntities())if(id.equals(pointId(e))){ranks.remove(e.getUniqueId());e.remove();}
     }
+    private static final Map<String,List<Material>> SHELVES=Map.of(
+        "food",List.of(Material.CHICKEN,Material.COD,Material.MILK_BUCKET,Material.BREAD,Material.CARROT,Material.APPLE),
+        "meat",List.of(Material.CHICKEN,Material.BEEF,Material.PORKCHOP,Material.MUTTON,Material.RABBIT,Material.SALMON),
+        "produce",List.of(Material.CARROT,Material.POTATO,Material.BEETROOT,Material.PUMPKIN,Material.MELON_SLICE,Material.SWEET_BERRIES),
+        "bakery",List.of(Material.BREAD,Material.COOKIE,Material.CAKE,Material.PUMPKIN_PIE,Material.WHEAT,Material.SUGAR),
+        "pantry",List.of(Material.HONEY_BOTTLE,Material.DRIED_KELP,Material.EGG,Material.MUSHROOM_STEW,Material.BEETROOT_SOUP,Material.COCOA_BEANS),
+        "fruit",List.of(Material.APPLE,Material.MELON_SLICE,Material.SWEET_BERRIES,Material.GLOW_BERRIES,Material.CHORUS_FRUIT,Material.GOLDEN_APPLE)
+    );
+    private String newPointId(){String id;do{id=UUID.randomUUID().toString().substring(0,8);}while(points.containsKey(id));return id;}
+    private void addShelf(Player p,Site s,List<Material> items){
+        if(s.type!=Type.DINO)throw new IllegalArgumentException("Regały 3×2 dostępne są dla pracy DINO.");
+        if(items.size()!=6||new HashSet<>(items).size()!=6||items.stream().anyMatch(m->m==null||!m.isItem()||m.isAir()))throw new IllegalArgumentException("Podaj sześć różnych przedmiotów.");
+        if(points.size()>1994)throw new IllegalArgumentException("Limit 2000 punktów.");
+        RayTraceResult ray=p.rayTraceBlocks(8,FluidCollisionMode.NEVER);
+        if(ray==null||ray.getHitBlock()==null||ray.getHitBlockFace()==null||!validFace(ray.getHitBlockFace())||ray.getHitBlockFace()==BlockFace.UP)throw new IllegalArgumentException("Spójrz na dolny lewy blok regału 3×2, na pionowej ścianie.");
+        Block anchor=ray.getHitBlock();BlockFace face=ray.getHitBlockFace();World w=anchor.getWorld();
+        int rightX=face.getModZ(),rightZ=-face.getModX();
+        List<Location> locations=new ArrayList<>();
+        for(int row=0;row<2;row++)for(int col=0;col<3;col++){
+            int x=anchor.getX()+col*rightX,y=anchor.getY()+row,z=anchor.getZ()+col*rightZ;
+            if(y<w.getMinHeight()||y>=w.getMaxHeight()||!w.isChunkLoaded(x>>4,z>>4)||!w.isChunkLoaded((x+face.getModX())>>4,(z+face.getModZ())>>4))throw new IllegalArgumentException("Wczytaj cały regał.");
+            Block block=w.getBlockAt(x,y,z);
+            if(!block.getType().isSolid()||!block.getRelative(face).isPassable())throw new IllegalArgumentException("Potrzebujesz odsłoniętych sześciu pełnych bloków 3×2.");
+            Location l=block.getLocation().add(.5,.5,.5).add(face.getDirection().multiply(.515));
+            for(Point point:points.values())if(point.world.equals(w.getUID())&&point.location()!=null&&point.location().distanceSquared(l)<.95*.95)throw new IllegalArgumentException("W tym obszarze jest już punkt pracy.");
+            locations.add(l);
+        }
+        String group="shelf-"+UUID.randomUUID().toString().substring(0,8);
+        List<Point> added=new ArrayList<>();
+        try{
+            for(int i=0;i<6;i++){
+                Location l=locations.get(i);Point point=new Point(newPointId(),s.id,Role.TARGET,w.getUID(),l.getX(),l.getY(),l.getZ(),face,items.get(i),group);
+                points.put(point.id,point);added.add(point);spawn(point);
+            }
+            save();
+        }catch(RuntimeException ex){for(Point point:added){points.remove(point.id);removeEntities(point.id);}throw ex;}
+        tell(p,"§aDodano regał 3×2 z 6 produktami. §7ID: §f"+group);
+    }
+
     private void addPoint(Player player,Site s,Role role,Material item){
         if(!allowed(s.type,role))throw new IllegalArgumentException("PICKUP dostępny tylko dla magazynu.");
         if(points.size()>=2000)throw new IllegalArgumentException("Limit 2000 punktów.");
@@ -239,10 +285,162 @@ public final class JobModule implements Listener {
         }
     }
 
+    private static int emptyHotbar(Player p){
+        for(int i=0;i<9;i++){ItemStack item=p.getInventory().getItem(i);if(item==null||item.getType().isAir())return i;}
+        return -1;
+    }
+    private String cargo(ItemStack item){
+        if(item==null||!item.hasItemMeta())return null;
+        return item.getItemMeta().getPersistentDataContainer().get(cargoKey,PersistentDataType.STRING);
+    }
+    private boolean matchesCargo(ItemStack item,Session s){
+        return item!=null&&item.getType()==s.target.item&&item.getAmount()==1&&s.token.toString().equals(cargo(item));
+    }
+    private boolean hasCargo(Player p,Session s){
+        int count=0;for(ItemStack item:p.getInventory().getContents())if(matchesCargo(item,s))count++;
+        return count==1;
+    }
+    private void giveCargo(Player p,Session s,int slot){
+        ItemStack before=p.getInventory().getItem(slot);
+        if(before!=null&&!before.getType().isAir())throw new IllegalArgumentException("Zwolnij miejsce na towar.");
+        ItemStack item=new ItemStack(s.target.item);ItemMeta meta=item.getItemMeta();
+        meta.setDisplayName("§a"+itemName(s.target.item)+" §8• §7Towar służbowy");
+        meta.setLore(List.of("§7Odłóż na właściwy regał.","§cNie można wyrzucić ani użyć."));
+        meta.getPersistentDataContainer().set(cargoKey,PersistentDataType.STRING,s.token.toString());item.setItemMeta(meta);
+        p.getInventory().setItem(slot,item);p.getInventory().setHeldItemSlot(slot);
+    }
+    private void cleanCargo(Player p){
+        for(int i=0;i<p.getInventory().getSize();i++)if(cargo(p.getInventory().getItem(i))!=null)p.getInventory().setItem(i,null);
+        if(cargo(p.getItemOnCursor())!=null)p.setItemOnCursor(null);
+    }
+    private boolean carrying(Player p){Session s=sessions.get(p.getUniqueId());return s!=null&&s.site.type==Type.DINO;}
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void dropCargo(PlayerDropItemEvent e){
+        if(cargo(e.getItemDrop().getItemStack())!=null)e.setCancelled(true);
+    }
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void swapCargo(PlayerSwapHandItemsEvent e){
+        if(cargo(e.getMainHandItem())!=null||cargo(e.getOffHandItem())!=null)e.setCancelled(true);
+    }
+    @EventHandler(priority=EventPriority.HIGHEST) public void useCargo(PlayerInteractEvent e){
+        if(cargo(e.getItem())!=null){e.setUseItemInHand(Event.Result.DENY);e.setUseInteractedBlock(Event.Result.DENY);}
+    }
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void placeCargo(BlockPlaceEvent e){if(cargo(e.getItemInHand())!=null)e.setCancelled(true);}
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void consumeCargo(PlayerItemConsumeEvent e){if(cargo(e.getItem())!=null)e.setCancelled(true);}
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void useCargoEntity(PlayerInteractEntityEvent e){
+        ItemStack held=e.getHand()==EquipmentSlot.HAND?e.getPlayer().getInventory().getItemInMainHand():e.getPlayer().getInventory().getItemInOffHand();
+        if(cargo(held)!=null&&(!(e.getRightClicked() instanceof Interaction)||pointId(e.getRightClicked())==null))e.setCancelled(true);
+    }
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void useCargoEntityAt(PlayerInteractAtEntityEvent e){useCargoEntity(e);}
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void armorCargo(PlayerArmorStandManipulateEvent e){if(cargo(e.getPlayerItem())!=null)e.setCancelled(true);}
+    private void clearMarker(Session s){if(s.marker!=null){s.marker.remove();s.marker=null;}s.markerPoint=null;}
+    private void guide(Player p,Session s,long now){
+        if(s.lastHint!=0&&now-s.lastHint<450_000_000L)return;s.lastHint=now;
+        Point point=s.next();Location target=point.location();
+        if(target==null||!target.getWorld().equals(p.getWorld())){clearMarker(s);return;}
+        double distance=target.distance(p.getLocation());
+        // Private directional dots near the player, even while the destination is far away.
+        if(distance>3){
+            Location origin=p.getLocation().add(0,1.05,0);
+            org.bukkit.util.Vector direction=target.toVector().subtract(origin.toVector()).normalize();
+            for(int i=1;i<=5;i++)p.spawnParticle(Particle.END_ROD,origin.clone().add(direction.clone().multiply(i*.48)),1,0,0,0,0);
+        }
+        if(!point.id.equals(s.markerPoint)||s.marker!=null&&!s.marker.isValid())clearMarker(s);
+        if(distance>64||!target.getWorld().isChunkLoaded(target.getBlockX()>>4,target.getBlockZ()>>4)){clearMarker(s);return;}
+        if(s.marker==null){
+            Location loc=outward(point,.24).add(-.18,point.face==BlockFace.UP?.55:-.18,-.18);
+            if(!loc.getWorld().isChunkLoaded(loc.getBlockX()>>4,loc.getBlockZ()>>4))return;
+            s.marker=loc.getWorld().spawn(loc,BlockDisplay.class,d->{
+                d.setVisibleByDefault(false);d.setPersistent(false);d.setBlock(Material.LIME_STAINED_GLASS.createBlockData());
+                d.setGlowing(true);d.setGlowColorOverride(Color.LIME);d.setBrightness(new Display.Brightness(15,15));
+                d.setTransformation(new Transformation(new Vector3f(),new Quaternionf(),new Vector3f(.36f),new Quaternionf()));
+            });
+            s.markerPoint=point.id;p.showEntity(plugin,s.marker);
+        }
+        p.spawnParticle(Particle.VILLAGER_HAPPY,outward(point,.4).add(0,.35,0),4,.3,.3,.3,0);
+    }
+    private static final class JobMenu implements InventoryHolder {
+        final Session session;final JobPuzzle puzzle;Inventory inv;
+        JobMenu(Session s){session=s;puzzle=s.puzzle;}
+        @Override public Inventory getInventory(){return inv;}
+    }
+    private static ItemStack icon(Material m,String text,String... lore){
+        ItemStack i=new ItemStack(m);ItemMeta meta=i.getItemMeta();meta.setDisplayName(text);
+        if(lore.length>0)meta.setLore(List.of(lore));i.setItemMeta(meta);return i;
+    }
+    private void openPuzzle(Player p,Session s){
+        if(s.puzzle==null)s.puzzle=new JobPuzzle(s.site.type,rng);
+        if(s.puzzle.complete()){
+            if(s.site.type==Type.WAREHOUSE&&!s.collected){s.collected=true;s.puzzle=null;clearMarker(s);tell(p,"§aPaczka posortowana. §7"+instruction(s));update(p,s,System.nanoTime());}
+            else finish(p,s,true,System.nanoTime(),"");return;
+        }
+        JobMenu menu=new JobMenu(s);
+        String title=switch(s.site.type){case MINE->"§8Kopalnia • Odkrywaj kamień";case WAREHOUSE->"§8Magazyn • Sortuj paczki";case TRASH->"§8Śmieciarz • Segregacja";case CLEANER->"§8Sprzątanie • Usuń brud";default->throw new IllegalStateException();};
+        menu.inv=Bukkit.createInventory(menu,27,title);render(menu);p.openInventory(menu.inv);
+    }
+    private void render(JobMenu menu){
+        JobPuzzle q=menu.puzzle;Inventory inv=menu.inv;
+        for(int i=0;i<27;i++)inv.setItem(i,icon(Material.GRAY_STAINED_GLASS_PANE," "));
+        if(q.type==Type.MINE){
+            Material ore=switch(menu.session.target.item){
+                case DIAMOND->Material.DIAMOND_ORE;case COAL->Material.COAL_ORE;
+                case RAW_IRON,IRON_INGOT->Material.IRON_ORE;case RAW_GOLD,GOLD_INGOT->Material.GOLD_ORE;
+                case RAW_COPPER,COPPER_INGOT->Material.COPPER_ORE;case EMERALD->Material.EMERALD_ORE;
+                case REDSTONE->Material.REDSTONE_ORE;case LAPIS_LAZULI->Material.LAPIS_ORE;
+                default->menu.session.target.item;
+            };
+            for(int i=0;i<q.size();i++)inv.setItem(i,!q.cleared(i)?icon(Material.STONE,"§7Kliknij, aby rozkuć"):
+                q.value(i)==1?icon(ore,"§aZnaleziono rudę"):icon(Material.COBBLESTONE,"§7Pusta skała"));
+        }else if(q.type==Type.WAREHOUSE){
+            Material wanted=menu.session.pickup.item;
+            List<Material> wrong=List.of(Material.BARREL,Material.PAPER,Material.CHEST,Material.BOOK,Material.COAL).stream().filter(m->m!=wanted).toList();
+            for(int i=0;i<q.size();i++)inv.setItem(i,q.cleared(i)?icon(Material.LIME_STAINED_GLASS_PANE,"§aSpakowano"):
+                q.value(i)==1?icon(wanted,"§f"+itemName(wanted)):icon(wrong.get(i%wrong.size()),"§7Inny produkt"));
+            inv.setItem(13,icon(wanted,"§bWybierz 3 × "+itemName(wanted)));
+        }else if(q.type==Type.TRASH){
+            Material[] trash={Material.PAPER,Material.GLASS_BOTTLE,Material.ROTTEN_FLESH};
+            String[] names={"Papier","Szkło","Odpady zmieszane"};
+            if(!q.complete())inv.setItem(4,icon(trash[q.value(q.progress())],"§f"+names[q.value(q.progress())],"§7Wybierz odpowiedni pojemnik"));
+            inv.setItem(10,icon(Material.BLUE_WOOL,"§bPAPIER"));inv.setItem(13,icon(Material.GREEN_WOOL,"§aSZKŁO"));inv.setItem(16,icon(Material.GRAY_WOOL,"§7ZMIESZANE"));
+        }else{
+            for(int i=0;i<q.size();i++)inv.setItem(i,q.value(i)==1&&!q.cleared(i)?icon(Material.MUD,"§6Brud — kliknij"):
+                icon(Material.WHITE_CONCRETE,"§fCzysta powierzchnia"));
+        }
+        inv.setItem(22,icon(q.complete()?Material.LIME_DYE:Material.CLOCK,"§bPostęp: §f"+q.progress()+"/"+q.goal(),"§7Czas widoczny na pasku zadania"));
+    }
+    @EventHandler(priority=EventPriority.HIGHEST) public void menuClick(InventoryClickEvent e){
+        if(!(e.getWhoClicked() instanceof Player p))return;
+        if(!(e.getView().getTopInventory().getHolder() instanceof JobMenu menu)){
+            if(carrying(p)||cargo(e.getCurrentItem())!=null||cargo(e.getCursor())!=null)e.setCancelled(true);return;
+        }
+        e.setCancelled(true);
+        if(e.getClick()!=ClickType.LEFT&&e.getClick()!=ClickType.RIGHT)return;
+        Session s=sessions.get(p.getUniqueId());long now=System.nanoTime();
+        if(s==null||s!=menu.session||s.puzzle!=menu.puzzle||now>=s.deadline||p.getGameMode()!=GameMode.ADVENTURE||!s.next().near(p,4.5))return;
+        if(s.lastGuiClick!=0&&now-s.lastGuiClick<140_000_000L)return;
+        int slot=e.getRawSlot();if(slot<0||slot>=menu.inv.getSize())return;
+        int index=slot;
+        if(s.puzzle.type==Type.TRASH)index=switch(slot){case 10->0;case 13->1;case 16->2;default->-1;};
+        JobPuzzle.Result result=s.puzzle.click(index);
+        if(result==JobPuzzle.Result.IGNORED)return;s.lastGuiClick=now;
+        if(result==JobPuzzle.Result.WRONG){p.playSound(p.getLocation(),Sound.BLOCK_NOTE_BLOCK_BASS,.4f,.8f);return;}
+        p.playSound(p.getLocation(),s.puzzle.type==Type.MINE?Sound.BLOCK_STONE_BREAK:Sound.BLOCK_NOTE_BLOCK_PLING,.38f,1.2f);
+        render(menu);
+        if(result==JobPuzzle.Result.COMPLETE)Bukkit.getScheduler().runTask(plugin,()->{
+            if(sessions.get(p.getUniqueId())!=s||s.puzzle!=menu.puzzle||!active(p,s,System.nanoTime())||!s.next().near(p,4.5))return;
+            if(p.getOpenInventory().getTopInventory().getHolder() instanceof JobMenu)p.closeInventory();
+            if(s.site.type==Type.WAREHOUSE&&!s.collected){
+                s.collected=true;s.puzzle=null;clearMarker(s);tell(p,"§aPaczka posortowana. §7"+instruction(s));update(p,s,System.nanoTime());
+            }else finish(p,s,true,System.nanoTime(),"");
+        });
+    }
+    @EventHandler(priority=EventPriority.HIGHEST) public void menuDrag(InventoryDragEvent e){
+        if(e.getWhoClicked() instanceof Player p&&(e.getView().getTopInventory().getHolder() instanceof JobMenu||carrying(p)||cargo(e.getOldCursor())!=null))e.setCancelled(true);
+    }
+
     private boolean legacyJob(Player p){
         for(String name:List.of("dino_praca","dino_tryb")){Objective o=board.getObjective(name);if(o!=null&&o.getScore(p.getName()).getScore()>0)return true;}return false;
     }
     private void recover(Player p){
+        cleanCargo(p);
         String before=p.getPersistentDataContainer().get(previousKey,PersistentDataType.STRING);
         if(before!=null){
             try{if(p.getGameMode()==GameMode.ADVENTURE)p.setGameMode(GameMode.valueOf(before));}
@@ -261,6 +459,8 @@ public final class JobModule implements Listener {
         if(p.getGameMode()==GameMode.SPECTATOR||p.isFlying()||!p.isOnGround()||p.isInsideVehicle())throw new IllegalArgumentException("Stań na ziemi poza pojazdem.");
         if(cooldown.containsKey(p.getUniqueId())&&now<cooldown.get(p.getUniqueId()))throw new IllegalArgumentException("Odczekaj 3 s między zadaniami.");
         Site s=site(start.site);
+        int cargoSlot=s.type==Type.DINO?emptyHotbar(p):-1;
+        if(s.type==Type.DINO&&cargoSlot<0)throw new IllegalArgumentException("Zwolnij przynajmniej jedno miejsce na pasku przedmiotów.");
         List<Point> targets=points.values().stream().filter(x->validTarget(start,x,Role.TARGET)).toList();
         if(targets.isEmpty())throw new IllegalArgumentException("Brak punktów TARGET w tym świecie (min. 3 bloki od startu).");
         Point pickup=null,target;
@@ -273,39 +473,44 @@ public final class JobModule implements Listener {
         }
         target=targets.get(rng.nextInt(targets.size()));
         BossBar bar=Bukkit.createBossBar("",BarColor.BLUE,BarStyle.SEGMENTED_10);
-        Session session=new Session(s,target,pickup,now,bar);
+        Session session=new Session(s,start,target,pickup,now,bar);
         p.getPersistentDataContainer().set(previousKey,PersistentDataType.STRING,p.getGameMode().name());
         p.addScoreboardTag(WORK_TAG);
         try{
             p.setGameMode(GameMode.ADVENTURE);if(p.getGameMode()!=GameMode.ADVENTURE)throw new IllegalStateException("Nie można ustawić Adventure.");
-            sessions.put(p.getUniqueId(),session);bar.addPlayer(p);update(p,session,now);
-            tell(p,"§aZadanie rozpoczęte! §7"+instruction(session)+coordinates(session.next()));
+            sessions.put(p.getUniqueId(),session);
+            if(s.type==Type.DINO)giveCargo(p,session,cargoSlot);
+            bar.addPlayer(p);update(p,session,now);
+            tell(p,"§aZadanie rozpoczęte! §7"+instruction(session));
             p.playSound(p.getLocation(),Sound.BLOCK_NOTE_BLOCK_PLING,.45f,1.3f);
-        }catch(RuntimeException ex){sessions.remove(p.getUniqueId());bar.removeAll();recover(p);throw ex;}
+        }catch(RuntimeException ex){sessions.remove(p.getUniqueId());bar.removeAll();clearMarker(session);recover(p);throw ex;}
     }
-    private String coordinates(Point p){return " §8| §7XYZ: §f"+(int)Math.floor(p.x)+" "+(int)Math.floor(p.y)+" "+(int)Math.floor(p.z);}
     private String instruction(Session s){
-        if(!s.collected)return "Odbierz "+itemName(s.pickup.item)+" z magazynu";
+        if(!s.collected)return "Odbierz i posortuj "+itemName(s.pickup.item);
         return switch(s.site.type){
             case DINO->"Odłóż "+itemName(s.target.item)+" na właściwy regał";
             case WAREHOUSE->"Odnieś "+itemName(s.target.item)+" do strefy odkładania";
-            case COURIER->"Dostarcz przesyłkę do "+s.target.id;
-            case MINE->"Wydobądź "+itemName(s.target.item)+" ("+s.hits+"/3)";
+            case COURIER->"Dostarcz przesyłkę do celu";
+            case MINE->"Odszukaj 3 rudy: "+itemName(s.target.item);
+            case TRASH->"Posegreguj 6 odpadów";
+            case CLEANER->"Wyczyść 8 zabrudzonych pól";
         };
     }
     private void update(Player p,Session s,long now){
         int left=remaining(s.deadline,now);
         Location loc=s.next().location();
-        String distance=loc!=null&&loc.getWorld().equals(p.getWorld())?" | "+(int)Math.ceil(loc.distance(p.getLocation()))+" m":"";
+        String distance=s.site.type!=Type.DINO&&loc!=null&&loc.getWorld().equals(p.getWorld())?" | "+(int)Math.ceil(loc.distance(p.getLocation()))+" m":"";
         s.bar.setTitle("§b"+instruction(s)+" §8| §f"+left+" s"+distance);
         s.bar.setProgress(Math.max(0,Math.min(1,(s.deadline-now)/(double)(s.site.pay.seconds()*SECOND))));
         s.bar.setColor(left<=5?BarColor.RED:left<=10?BarColor.YELLOW:BarColor.BLUE);
+        if(s.site.type!=Type.DINO)guide(p,s,now);
     }
     private void finish(Player p,Session s,boolean success,long now,String reason){
         // Consume session first: repeated clicks cannot pay the same task twice.
         if(!sessions.remove(p.getUniqueId(),s))return;
         cooldown.put(p.getUniqueId(),now+3*SECOND);
-        s.bar.removeAll();
+        s.bar.removeAll();clearMarker(s);
+        if(p.getOpenInventory().getTopInventory().getHolder() instanceof JobMenu)p.closeInventory();
         try{
             if(success){
                 Streak old=streaks.get(p.getUniqueId());
@@ -334,6 +539,7 @@ public final class JobModule implements Listener {
         if(p.getGameMode()!=GameMode.ADVENTURE||!p.getWorld().getUID().equals(s.target.world)||p.isDead()){
             finish(p,s,false,now,"Zadanie przerwane.");return false;
         }
+        if(s.site.type==Type.DINO&&!hasCargo(p,s)){finish(p,s,false,now,"Brak towaru.");return false;}
         return true;
     }
     private void click(PlayerInteractEntityEvent e){
@@ -349,15 +555,13 @@ public final class JobModule implements Listener {
             Session s=sessions.get(p.getUniqueId());
             if(s==null)throw new IllegalArgumentException("Najpierw rozpocznij pracę.");
             if(!active(p,s,now))return;
-            if(!s.next().id.equals(id)){tell(p,"§cTo nie jest Twój punkt. §7"+instruction(s));return;}
-            if(!s.collected){
-                s.collected=true;tell(p,"§aOdebrano wirtualną paczkę. §7"+instruction(s)+coordinates(s.next()));
-                p.playSound(p.getLocation(),Sound.BLOCK_BARREL_OPEN,.35f,1.2f);update(p,s,now);return;
+            boolean correct=s.next().id.equals(id)||s.site.type==Type.DINO&&point.item==s.target.item&&validTarget(s.start,point,Role.TARGET);
+            if(!correct){tell(p,"§cTo nie jest Twój punkt. §7"+instruction(s));return;}
+            if(s.site.type==Type.DINO&&!matchesCargo(p.getInventory().getItemInMainHand(),s)){
+                tell(p,"§eTrzymaj wydany towar w głównej ręce.");return;
             }
-            if(s.site.type==Type.MINE){
-                if(s.hits>0&&now-s.lastHit<600_000_000L)return;
-                s.lastHit=now;s.hits++;p.playSound(p.getLocation(),Sound.BLOCK_STONE_HIT,.45f,.9f);
-                if(s.hits<3){update(p,s,now);return;}
+            if(!s.collected||s.site.type==Type.MINE||s.site.type==Type.TRASH||s.site.type==Type.CLEANER){
+                openPuzzle(p,s);return;
             }
             finish(p,s,true,now,"");
         }catch(IllegalArgumentException ex){tell(p,"§c"+ex.getMessage());}
@@ -368,7 +572,7 @@ public final class JobModule implements Listener {
     private void cancel(Player p,String reason){Session s=sessions.get(p.getUniqueId());if(s!=null)finish(p,s,false,System.nanoTime(),reason);}
     @EventHandler public void quit(PlayerQuitEvent e){cancel(e.getPlayer(),"Wylogowanie.");clicks.remove(e.getPlayer().getUniqueId());streaks.remove(e.getPlayer().getUniqueId());}
     @EventHandler public void join(PlayerJoinEvent e){recover(e.getPlayer());}
-    @EventHandler public void death(PlayerDeathEvent e){cancel(e.getEntity(),"Śmierć.");}
+    @EventHandler public void death(PlayerDeathEvent e){e.getDrops().removeIf(item->cargo(item)!=null);cancel(e.getEntity(),"Śmierć.");}
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void teleport(PlayerTeleportEvent e){
         if(e.getTo()==null)return;
         if(e.getFrom().getWorld()!=e.getTo().getWorld()||e.getFrom().distanceSquared(e.getTo())>1)cancel(e.getPlayer(),"Teleportacja.");
@@ -377,8 +581,8 @@ public final class JobModule implements Listener {
         long now=System.nanoTime();
         for(UUID id:new ArrayList<>(sessions.keySet())){
             Player p=Bukkit.getPlayer(id);Session s=sessions.get(id);
-            if(s==null)continue;if(p==null){s.bar.removeAll();sessions.remove(id);continue;}
-            try{if(active(p,s,now))update(p,s,now);}catch(RuntimeException ex){plugin.getLogger().log(Level.WARNING,"Błąd odświeżenia pracy",ex);cancel(p,"Błąd zadania.");}
+            if(s==null)continue;if(p==null){s.bar.removeAll();clearMarker(s);sessions.remove(id);continue;}
+            try{if(active(p,s,now)){if(p.getOpenInventory().getTopInventory().getHolder() instanceof JobMenu&&!s.next().near(p,4.5))p.closeInventory();update(p,s,now);}}catch(RuntimeException ex){plugin.getLogger().log(Level.WARNING,"Błąd odświeżenia pracy",ex);cancel(p,"Błąd zadania.");}
         }
         cooldown.values().removeIf(end->end<=now);
         streaks.values().removeIf(s->now-s.last>120*SECOND);
@@ -409,6 +613,13 @@ public final class JobModule implements Listener {
                     if(item==null||item.isAir()||!item.isItem())throw new IllegalArgumentException("Nieprawidłowy materiał Minecraft.");
                     addPoint(player(sender),s,r,item);
                 }
+                case "shelf"->{
+                    if(a.length!=3&&a.length!=8)return false;Site s=site(a[1]);requireIdle(s.id);
+                    List<Material> items;
+                    if(a.length==3){items=SHELVES.get(a[2].toLowerCase(Locale.ROOT));if(items==null)throw new IllegalArgumentException("Kategorie: food, meat, produce, bakery, pantry, fruit.");}
+                    else {items=new ArrayList<>();for(int i=2;i<8;i++){Material m=Material.matchMaterial(a[i]);if(m==null)throw new IllegalArgumentException("Nieznany przedmiot: "+a[i]);items.add(m);}}
+                    addShelf(player(sender),s,items);
+                }
                 case "settings"->{
                     if(a.length!=5)return false;Site s=site(a[1]);requireIdle(s.id);Pay pay=new Pay(integer(a[2]),integer(a[3]),integer(a[4]));
                     sites.put(s.id,new Site(s.id,s.type,pay));try{save();}catch(RuntimeException e){sites.put(s.id,s);throw e;}
@@ -418,11 +629,15 @@ public final class JobModule implements Listener {
                     if(a.length>2)return false;
                     if(a.length==1){for(Site s:sites.values())tell(sender,"§f"+s.id+" §8| §b"+s.type.title+" §7("+s.pay.seconds()+" s)");if(sites.isEmpty())tell(sender,"§7Brak prac.");}
                     else{Site s=site(a[1]);tell(sender,"§f"+s.id+" §7"+s.pay.seconds()+" s | "+s.pay.base()+" PLN + "+s.pay.bonus()+" PLN/s");
-                        for(Point p:points.values())if(p.site.equals(s.id))tell(sender,"§b"+p.id+" §f"+p.role+" §7"+p.item+" @ "+(int)Math.floor(p.x)+" "+(int)Math.floor(p.y)+" "+(int)Math.floor(p.z));}
+                        for(Point p:points.values())if(p.site.equals(s.id))tell(sender,"§b"+p.id+" §f"+p.role+" §7"+p.item+(p.shelf.isEmpty()?"":" ["+p.shelf+"]")+" @ "+(int)Math.floor(p.x)+" "+(int)Math.floor(p.y)+" "+(int)Math.floor(p.z));}
                 }
                 case "remove"->{
-                    if(a.length!=2)return false;Point p=points.get(a[1]);if(p==null)throw new IllegalArgumentException("Nieznane ID punktu. Użyj /jobadmin list <praca>.");
-                    requireIdle(p.site);points.remove(p.id);try{save();}catch(RuntimeException e){points.put(p.id,p);throw e;}removeEntities(p.id);tell(sender,"§aUsunięto punkt "+p.id+".");
+                    if(a.length!=2)return false;
+                    List<Point> removed=points.values().stream().filter(p->p.id.equals(a[1])||!p.shelf.isEmpty()&&p.shelf.equals(a[1])).toList();
+                    if(removed.isEmpty())throw new IllegalArgumentException("Nieznane ID punktu/regału. Użyj /jobadmin list <praca>.");
+                    for(Point p:removed)requireIdle(p.site);for(Point p:removed)points.remove(p.id);
+                    try{save();}catch(RuntimeException e){for(Point p:removed)points.put(p.id,p);throw e;}
+                    for(Point p:removed)removeEntities(p.id);tell(sender,"§aUsunięto "+removed.size()+" punktów.");
                 }
                 case "delete"->{
                     if(a.length!=2)return false;Site s=site(a[1]);requireIdle(s.id);
@@ -446,9 +661,10 @@ public final class JobModule implements Listener {
         if(a.length==0)return List.of();List<String> opts=List.of();
         if(name.equals("praca")&&a.length==1)opts=List.of("status","stop");
         else if(sender.hasPermission(ADMIN)){
-            if(a.length==1)opts=List.of("create","point","settings","list","remove","repair","delete");
-            else if(a.length==2&&Set.of("point","settings","list","delete").contains(a[0]))opts=new ArrayList<>(sites.keySet());
-            else if(a.length==2&&Set.of("remove","repair").contains(a[0]))opts=new ArrayList<>(points.keySet());
+            if(a.length==1)opts=List.of("create","point","shelf","settings","list","remove","repair","delete");
+            else if(a.length==2&&Set.of("point","shelf","settings","list","delete").contains(a[0]))opts=new ArrayList<>(sites.keySet());
+            else if(a.length==2&&Set.of("remove","repair").contains(a[0])){opts=new ArrayList<>(points.keySet());if(a[0].equals("remove"))opts.addAll(points.values().stream().map(Point::shelf).filter(x->!x.isEmpty()).distinct().toList());}
+            else if(a.length==3&&a[0].equals("shelf"))opts=new ArrayList<>(SHELVES.keySet());
             else if(a.length==3&&a[0].equals("create"))opts=Arrays.stream(Type.values()).map(t->t.name().toLowerCase(Locale.ROOT)).toList();
             else if(a.length==3&&a[0].equals("point")&&sites.containsKey(a[1]))opts=Arrays.stream(Role.values()).filter(r->allowed(sites.get(a[1]).type,r)).map(r->r.name().toLowerCase(Locale.ROOT)).toList();
             else if(a.length==4&&a[0].equals("point"))opts=List.of("apple","chicken","cod","milk_bucket","bread","carrot","chest","paper","coal","raw_iron","raw_gold","diamond");
@@ -458,6 +674,6 @@ public final class JobModule implements Listener {
     public void disable(){
         ticker.cancel();
         for(Player p:Bukkit.getOnlinePlayers())try{cancel(p,"Restart serwera.");}catch(RuntimeException ex){plugin.getLogger().log(Level.WARNING,"Nie przywrócono trybu gracza",ex);}
-        sessions.values().forEach(s->s.bar.removeAll());sessions.clear();
+        sessions.values().forEach(s->{s.bar.removeAll();clearMarker(s);});sessions.clear();
     }
 }
