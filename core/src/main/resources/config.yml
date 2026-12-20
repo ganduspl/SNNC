@@ -86,3 +86,8 @@ cars:
   max-owned: 8
   max-active: 16
   park-timeout: 120
+  paint-price: 350
+  exhaust-price: 750
+  engine-price: 3500
+  spoiler-price: 800
+  neon-price: 1000

@@ -15,7 +15,24 @@ public class CarRulesTest {
     if(accelerate(.06,.3,.008)<=.06||accelerate(.3,.06,.008)>=.3)throw new AssertionError("Acceleration");
     double speed=.06;for(int n=0;n<100;n++)speed=accelerate(speed,.35,.008);
     if(speed!=.35)throw new AssertionError("Overshoot");
-    if(damage(80)>18||damage(10)<1)throw new AssertionError("Impact");
-    System.out.println("CarRulesTest OK: "+(checks+7)+" checks");
+    if(damage(80)>25||damage(10)<1)throw new AssertionError("Impact");
+    double v=0;
+    for(int t=0;t<100;t++)v=drive(v,1,false,145,7,true);
+    if(v<25||v>36)throw new AssertionError("Gradual acceleration "+v);
+    double coast=v;for(int t=0;t<20;t++)coast=drive(coast,0,false,145,7,true);
+    if(coast<v-3||coast>=v)throw new AssertionError("Coasting "+coast);
+    double empty=v;for(int t=0;t<20;t++)empty=drive(empty,1,false,145,7,false);
+    if(Math.abs(empty-coast)>.0001)throw new AssertionError("Unoccupied propulsion");
+    double brake=v;for(int t=0;t<20;t++)brake=drive(brake,0,true,145,7,true);
+    if(brake>=coast-10)throw new AssertionError("Handbrake");
+    double reverse=10;for(int t=0;t<8;t++)reverse=drive(reverse,-1,false,145,7,true);
+    if(reverse!=0)throw new AssertionError("Brake before reversing "+reverse);
+    for(int t=0;t<3000;t++)reverse=drive(reverse,-1,false,145,7,true);
+    if(reverse != -24)throw new AssertionError("Reverse cap");
+    double top=0;for(int t=0;t<10000;t++)top=drive(top,1,false,180,8,true);
+    if(top!=180)throw new AssertionError("Top speed");
+    if(steering(0,1)!=0||steering(30,1)>=0||steering(-30,1)<=0||steering(30,0)!=0)throw new AssertionError("Steering");
+    if(!rectanglesOverlap(0,0,0,1,2,0,3.8,0,1,2)||rectanglesOverlap(0,0,0,1,2,0,4.2,0,1,2)||!rectanglesOverlap(0,0,90,1,2,2.4,0,0,1,2))throw new AssertionError("Vehicle collision bounds");
+    System.out.println("CarRulesTest OK: "+(checks+18)+" checks");
   }
 }

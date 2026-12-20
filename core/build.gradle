@@ -117,3 +117,7 @@ tasks.register('carTest', JavaExec) {
 }
 check.dependsOn carTest
 test.dependsOn carTest
+
+dependencies {
+    compileOnly 'io.netty:netty-transport:4.1.82.Final'
+}

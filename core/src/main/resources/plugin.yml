@@ -18,7 +18,7 @@ commands:
     permission: snnc.cars.use
   auto:
     description: Sterowanie pojazdem i garaz
-    usage: /auto [park|horn|enter]
+    usage: /auto [park|horn|enter|exit]
     aliases: [car]
     permission: snnc.cars.use
   caradmin:

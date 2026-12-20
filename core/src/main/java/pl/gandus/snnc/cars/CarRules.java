@@ -2,21 +2,51 @@ package pl.gandus.snnc.cars;
 
 final class CarRules {
     enum Model {
-        CITY("City Compact",5000,32,35),
-        SEDAN("Executive Sedan",12000,48,50),
-        SUV("Terrain SUV",25000,55,65),
-        SPORT("Sport GT",60000,72,55),
-        SUPER("Supercar",150000,85,65),
-        VAN("Cargo Van",18000,45,75);
-        final String title;final int price,speed,tank;
-        Model(String title,int price,int speed,int tank){this.title=title;this.price=price;this.speed=speed;this.tank=tank;}
+        CITY("City Compact",5000,68,35,5.0,1.02,1.65,1.95,0),
+        SEDAN("Executive Sedan",12000,95,50,5.7,1.10,2.0,2.03,1),
+        SUV("Terrain SUV",25000,90,65,4.4,1.21,2.0,2.40,2),
+        SPORT("Sport GT",60000,145,55,7.0,1.13,2.05,1.90,3),
+        SUPER("Supercar",150000,180,65,8.0,1.17,2.12,1.82,4),
+        VAN("Cargo Van",18000,76,75,3.8,1.19,2.15,2.65,5),
+        HATCH("Urban Hatch",8500,78,42,5.3,1.06,1.76,2.05,6),
+        PICKUP("Atlas Pickup",32000,99,80,4.7,1.25,2.28,2.30,7),
+        MUSCLE("V8 Classic",45000,128,62,6.1,1.20,2.20,2.02,8),
+        ROADSTER("Roadster",52000,140,48,7.1,1.08,1.98,1.88,9),
+        LUXURY("Grand Touring",90000,152,70,6.2,1.20,2.27,2.18,10),
+        TRUCK("Delivery Truck",42000,72,110,3.0,1.32,2.45,2.95,11);
+        final String title;final int price,speed,tank,style;final double acceleration,width,length,height;
+        Model(String title,int price,int speed,int tank,double acceleration,double width,double length,double height,int style){this.title=title;this.price=price;this.speed=speed;this.tank=tank;this.acceleration=acceleration;this.width=width;this.length=length;this.height=height;this.style=style;}
         String key(){return name().toLowerCase(java.util.Locale.ROOT);}
     }
     static double clamp(double n,double lo,double hi){if(!Double.isFinite(n))throw new IllegalArgumentException("Invalid value");return Math.max(lo,Math.min(hi,n));}
     static double fuel(double liters,double distance,int consumption){return Math.max(0,liters-Math.max(0,distance)*consumption/1000d);}
     static int cost(double missing,int perUnit){return (int)Math.ceil(Math.max(0,missing)*perUnit-1e-8);}
-    static double accelerate(double current,double target,double rate){return current<target?Math.min(target,current+rate):Math.max(target,current-rate*2);}
-    static double movementAttribute(int kmh,double condition){return Math.min(.60,kmh/3.6/43.17)*(.45+.55*clamp(condition,0,100)/100);}
+    // Signed speed (km/h); rates in km/h per second, tick = 0.05s.
+    static double drive(double v,double throttle,boolean brake,double limit,double acceleration,boolean powered){
+        throttle=clamp(throttle,-1,1);limit=clamp(limit,0,220);
+        double drag=.55+Math.abs(v)*.023;
+        if(brake)return toward(v,0,24/20d);
+        if(!powered||Math.abs(throttle)<.05)return toward(v,0,drag/20d);
+        if(v*throttle<-.01)return toward(v,0,25/20d);
+        double target=throttle>0?limit:-Math.min(24,limit*.28);
+        double rate=acceleration*(.45+.55*(1-Math.min(1,Math.abs(v)/Math.max(1,limit))))*Math.abs(throttle)/20;
+        return toward(v,target,rate);
+    }
+    static double toward(double current,double target,double amount){return current<target?Math.min(target,current+amount):Math.max(target,current-amount);}
+    static double steering(double kmh,double input){double s=Math.abs(kmh);if(s<.6)return 0;return -clamp(input,-1,1)*Math.signum(kmh)*Math.min(3.2,s*.19)/(1+s/52);}
+    static boolean rectanglesOverlap(double ax,double az,double ayaw,double aw,double al,double bx,double bz,double byaw,double bw,double bl){
+        double a=Math.toRadians(ayaw),b=Math.toRadians(byaw),dx=bx-ax,dz=bz-az;
+        for(double axis:new double[]{a,a+Math.PI/2,b,b+Math.PI/2}){
+            double projection=Math.abs(dx*Math.cos(axis)+dz*Math.sin(axis));
+            double r1=aw*Math.abs(Math.cos(axis-a))+al*Math.abs(Math.sin(axis-a));
+            double r2=bw*Math.abs(Math.cos(axis-b))+bl*Math.abs(Math.sin(axis-b));
+            if(projection>=r1+r2)return false;
+        }
+        return true;
+    }
+    static double damage(double lastKmh){return clamp(Math.abs(lastKmh)/6d,1,25);}
     static boolean canDrive(double fuel,double condition){return fuel>0.0001&&condition>0.0001;}
-    static double damage(double lastKmh){return clamp(lastKmh/6d,1,18);}
+    // Existing tests / configuration compatibility.
+    static double accelerate(double current,double target,double rate){return toward(current,target,current<target?rate:rate*2);}
+    static double movementAttribute(int kmh,double condition){return Math.min(.60,kmh/3.6/43.17)*(.45+.55*clamp(condition,0,100)/100);}
 }
