@@ -42,7 +42,7 @@ public final class RpModule implements Listener {
     private final Map<UUID,Token> tokens=new HashMap<>();
     private final Map<UUID,UUID> ground=new HashMap<>();
     private final Map<UUID,Factory> factories=new HashMap<>();
-    private final Map<UUID,Long> blockedHold=new HashMap<>(), lastMachineClick=new HashMap<>();
+    private final Map<UUID,Long> blockedHold=new HashMap<>(), lastMachineClick=new HashMap<>(), lastDealerClick=new HashMap<>();
     private final Map<UUID,Hold> holds=new HashMap<>();
     private long holdClock;private final BukkitTask holdTicker;
     private static final class Hold {
@@ -364,7 +364,7 @@ public final class RpModule implements Listener {
     private void sell(Player p){
         requireEnabled();
         if(jailed(p))throw new IllegalArgumentException("Jesteś w areszcie.");
-        ItemStack held=p.getInventory().getItemInMainHand();Token t=validate(p,held);int amount=salePrice(t.kind);
+        sanitize(p);ItemStack held=p.getInventory().getItemInMainHand();if(id(held,tokenKey)==null)throw new IllegalArgumentException("Trzymaj towar w głównej ręce.");Token t=validate(p,held);int amount=salePrice(t.kind);
         if(t.kind==Kind.JOINT&&t.remaining<maxUses(t.kind))throw new IllegalArgumentException("Dealer skupuje tylko nieużywane jointy.");
         if(amount<=0)throw new IllegalArgumentException("Dealer nie skupuje tego przedmiotu.");
         if((long)economy.balance(p)+amount>Integer.MAX_VALUE)throw new IllegalArgumentException("Limit salda.");
@@ -464,8 +464,14 @@ public final class RpModule implements Listener {
     private void interaction(PlayerInteractEntityEvent e){
         Player p=e.getPlayer();Entity ent=e.getRightClicked();
         if(tagged(e.getHand()==EquipmentSlot.HAND?p.getInventory().getItemInMainHand():p.getInventory().getItemInOffHand())&&(ent instanceof ItemFrame||ent instanceof ArmorStand)){e.setCancelled(true);return;}
+        if(dealerHit!=null&&dealerHit.equals(ent)){
+            e.setCancelled(true);if(e.getHand()!=EquipmentSlot.HAND||!enabled()||!p.hasPermission(USE)||!dealer.near(p.getLocation(),4))return;
+            long now=System.nanoTime();Long last=lastDealerClick.get(p.getUniqueId());
+            if(last!=null&&now-last<350_000_000L)return;
+            lastDealerClick.put(p.getUniqueId(),now);holds.remove(p.getUniqueId());
+            safe(p,()->sell(p));return;
+        }
         if(e.getHand()!=EquipmentSlot.HAND)return;
-        if(dealerHit!=null&&dealerHit.equals(ent)){e.setCancelled(true);if(enabled()&&p.hasPermission(USE)&&dealer.near(p.getLocation(),4))safe(p,()->sell(p));return;}
         for(var entry:factories.entrySet())for(Station s:entry.getValue().stations)if(ent.equals(s.hit)){
             e.setCancelled(true);if(!enabled()||!jobEnabled(entry.getValue().job)||!entry.getKey().equals(p.getUniqueId())||!p.hasPermission(USE)||!s.anchor.near(p.getLocation(),4))return;
             long tick=System.nanoTime();Long last=lastMachineClick.get(p.getUniqueId());if(last!=null&&tick-last<300_000_000L)return;lastMachineClick.put(p.getUniqueId(),tick);
@@ -600,7 +606,7 @@ public final class RpModule implements Listener {
             tagged(e.getOldCursor())&&e.getRawSlots().stream().anyMatch(slot->slot<e.getView().getTopInventory().getSize()))e.setCancelled(true);
     }
     @EventHandler public void join(PlayerJoinEvent e){recover(e.getPlayer());}
-    @EventHandler public void quit(PlayerQuitEvent e){stop(e.getPlayer(),true);holds.remove(e.getPlayer().getUniqueId());blockedHold.remove(e.getPlayer().getUniqueId());lastMachineClick.remove(e.getPlayer().getUniqueId());}
+    @EventHandler public void quit(PlayerQuitEvent e){stop(e.getPlayer(),true);holds.remove(e.getPlayer().getUniqueId());blockedHold.remove(e.getPlayer().getUniqueId());lastMachineClick.remove(e.getPlayer().getUniqueId());lastDealerClick.remove(e.getPlayer().getUniqueId());}
     @EventHandler public void death(PlayerDeathEvent e){e.getEntity().getPersistentDataContainer().remove(blueberryKey);holds.remove(e.getEntity().getUniqueId());blockedHold.remove(e.getEntity().getUniqueId());e.getDrops().removeIf(i->id(i,kitKey)!=null);stop(e.getEntity(),true);}
     @EventHandler public void respawn(PlayerRespawnEvent e){if(jailed(e.getPlayer())&&jail!=null&&jail.location()!=null)e.setRespawnLocation(jail.location());}
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void movement(PlayerMoveEvent e){
@@ -669,8 +675,22 @@ public final class RpModule implements Listener {
     private void requireEnabled(){if(!enabled())throw new IllegalArgumentException("Czarny rynek jest wyłączony.");}
     private int cfg(String key,int def,int min,int max){return Math.max(min,Math.min(max,plugin.getConfig().getInt("rp."+key,def)));}
     private String kindKey(Kind k){return k.name().toLowerCase(Locale.ROOT);}
-    private int price(Kind k){return cfg("buy."+kindKey(k),RpRules.cost(k),1,1000000);}
-    private int salePrice(Kind k){int value=RpRules.sale(k);return value==0?0:cfg("sell."+kindKey(k),value,1,1000000);}
+    private int basePrice(Kind k){return cfg("buy."+kindKey(k),RpRules.cost(k),1,1000000);}
+    private int inputCost(Job j){return j==Job.GROW?basePrice(Kind.SOIL)+basePrice(Kind.SEED)+basePrice(Kind.WATER):basePrice(Kind.CELL)+basePrice(Kind.CATALYST);}
+    private int defaultProfit(Job j){Kind k=product(j);return Math.max(1,Math.min(100000,cfg("sell."+kindKey(k),RpRules.sale(k),1,1000000)-inputCost(j)));}
+    private int profit(Job j){return cfg("average."+j.name().toLowerCase(Locale.ROOT),defaultProfit(j),1,100000);}
+    private int price(Kind k){
+        int base=basePrice(k);
+        // Keep retail above dealer buyback, even after changing job targets.
+        return k==Kind.CRYSTAL||k==Kind.JOINT?retailPrice(base,salePrice(k)):base;
+    }
+    private int salePrice(Kind k){return switch(k){
+        case HERB->dealerPrice(inputCost(Job.GROW),profit(Job.GROW),false);
+        case JOINT->dealerPrice(inputCost(Job.GROW),profit(Job.GROW),true);
+        case CRYSTAL->dealerPrice(inputCost(Job.LAB),profit(Job.LAB),false);
+        case MIST,SPARK->cfg("sell."+kindKey(k),RpRules.sale(k),1,1000000);
+        default->0;
+    };}
     private int machineSeconds(Kind k){return cfg("duration."+kindKey(k),RpRules.duration(k),1,3600);}
     private int raidChance(int completed){return Math.min(cfg("raid-max",20,0,100),cfg("raid-base",4,0,100)+Math.max(0,Math.min(8,completed))*cfg("raid-step",2,0,100));}
     public String activity(Player p){if(jailed(p))return "Areszt";Factory f=factories.get(p.getUniqueId());return f==null?null:jobName(f.job);}
@@ -688,10 +708,8 @@ public final class RpModule implements Listener {
     public List<pl.gandus.snnc.admin.Option> adminOptions(boolean prices){
         var core=(pl.gandus.snnc.core.CorePlugin)plugin;List<pl.gandus.snnc.admin.Option> result=new ArrayList<>();
         if(prices){
-            for(Kind k:Kind.values()){
-                if(shop(k)||kit(k)||supply(k))result.add(core.numberOption("rp.buy."+kindKey(k),"Kup: "+name(k),RpRules.cost(k),1,1000000));
-                if(RpRules.sale(k)>0)result.add(core.numberOption("rp.sell."+kindKey(k),"Sprzedaż: "+name(k),RpRules.sale(k),1,1000000));
-            }
+            for(Job j:Job.values())result.add(core.numberOption("rp.average."+j.name().toLowerCase(Locale.ROOT),jobName(j)+" — zysk PLN/cykl",defaultProfit(j),1,100000));
+            for(Kind k:Kind.values())if(shop(k)&&k!=Kind.CRYSTAL&&k!=Kind.JOINT)result.add(core.numberOption("rp.buy."+kindKey(k),"Sklep: "+name(k),RpRules.cost(k),1,1000000));
         }else{
             for(Job j:Job.values())result.add(core.booleanOption("rp.jobs."+j.name().toLowerCase(Locale.ROOT),jobName(j),true));
             for(Kind k:List.of(Kind.PLANTER,Kind.REACTOR,Kind.FINISHER,Kind.ROLLER))result.add(core.numberOption("rp.duration."+kindKey(k),name(k)+" — czas (s)",RpRules.duration(k),1,3600));

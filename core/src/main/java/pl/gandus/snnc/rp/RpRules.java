@@ -15,6 +15,8 @@ final class RpRules {
         case CRYSTAL->380;case JOINT->210;case VAPE->45;case VAPE_RED,VAPE_BLUE->60;case BLINKER->85;case BLINKER_BOROWKA->150;
         case CIGARETTE->15;case MIST,SPARK->8;default->throw new IllegalArgumentException();};}
     static int sale(Kind kind){return switch(kind){case CRYSTAL->300;case HERB->110;case JOINT->175;case MIST,SPARK->8;default->0;};}
+    static int dealerPrice(int inputs,int profit,boolean processed){return inputs+profit+(processed?Math.max(1,profit*3/4):0);}
+    static int retailPrice(int base,int dealer){return Math.max(base,dealer+Math.max(10,dealer/10));}
     static int seconds(Job job){return job==Job.LAB?35:25;}
     static int duration(Kind kind){return switch(kind){case PLANTER->25;case REACTOR->15;case FINISHER->20;case ROLLER->8;default->throw new IllegalArgumentException();};}
     static int chance(int completed){return Math.min(20,4+Math.max(0,Math.min(8,completed))*2);}

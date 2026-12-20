@@ -33,6 +33,7 @@ worldedit-rental:
 
 # Centralny panel administracyjny /snncadmin.
 modules:
+  shops: true
   music: true
   bank: true
   casino: true
@@ -72,3 +73,6 @@ rp:
 hud:
   sidebar: true
   tab: true
+
+shops:
+  disc-price: 2000

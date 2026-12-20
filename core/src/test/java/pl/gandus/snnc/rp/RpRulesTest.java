@@ -48,6 +48,11 @@ public class RpRulesTest {
         check(effectTicks(Kind.JOINT,1)>effectTicks(Kind.VAPE,1));
         check(effectTicks(Kind.BLINKER,1)>effectTicks(Kind.VAPE,1));
         check(shop(Kind.BLINKER_BOROWKA));check(effectTicks(Kind.BLINKER_BOROWKA,1)==2400);check(effectTicks(Kind.BLINKER_BOROWKA,4)==2400);
+        for(int profit:new int[]{1,85,255,100000})for(int cost:new int[]{25,45,3000000}){
+            int raw=dealerPrice(cost,profit,false),processed=dealerPrice(cost,profit,true);
+            check(raw-cost==profit);check(processed>raw);check(retailPrice(210,processed)>processed);
+            check(retailPrice(380,raw)>raw);
+        }
         System.out.println("RpRulesTest OK: "+checks+" checks");
     }
 }

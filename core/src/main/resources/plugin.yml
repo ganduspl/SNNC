@@ -6,6 +6,24 @@ author: ganduspl
 softdepend: [WorldEdit]
 description: Glowny plugin serwera SNNC - ekonomia i creative
 commands:
+  discshop:
+    description: Sklep z plytami NBS
+    usage: /discshop
+    aliases: [plyty, musicshop]
+    permission: snnc.shop.use
+  particles:
+    description: Sklep z efektami kosmetycznymi
+    usage: /particles [off]
+    aliases: [particle, particleshop, efekty]
+    permission: snnc.shop.use
+  stopdisc:
+    description: Zatrzymaj swoja plyte
+    usage: /stopdisc
+    permission: snnc.shop.use
+  shopadmin:
+    description: Administracja NPC sklepow
+    usage: /shopadmin <npc|remove|list>
+    permission: snnc.shop.admin
   music:
     description: Otworz odtwarzacz muzyki
     usage: /music [id]
@@ -102,6 +120,10 @@ commands:
     usage: /rpadmin <zone|dealer|jail|exit|release|raid>
     permission: snnc.rp.admin
 permissions:
+  snnc.shop.use:
+    default: true
+  snnc.shop.admin:
+    default: op
   snnc.music.use:
     default: true
   snnc.music.admin:

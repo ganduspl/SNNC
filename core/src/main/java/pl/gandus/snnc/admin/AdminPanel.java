@@ -12,7 +12,7 @@ import java.util.*;
 
 public final class AdminPanel implements Listener {
     public static final String PERMISSION="snnc.admin.settings";
-    private static final String[] GROUPS={"Moduły","Prace legalne","Czarny rynek — ceny","Czarny rynek — ustawienia","Kasyno","Wypożyczalnie","HUD i TAB"};
+    private static final String[] GROUPS={"Moduły","Prace legalne","Czarny rynek — zarobki i sklep","Czarny rynek — ustawienia","Kasyno","Wypożyczalnie","HUD i TAB"};
     private static final Material[] ICONS={Material.REDSTONE,Material.IRON_PICKAXE,Material.EMERALD,Material.CLOCK,Material.GOLD_INGOT,Material.DIAMOND_AXE,Material.MAP};
     private static final int[] SLOTS={10,11,12,13,14,15,16,19,20,21,22,23,24,25,28,29,30,31,32,33,34,37,38,39,40,41,42,43};
     private final CorePlugin core;

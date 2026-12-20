@@ -28,6 +28,7 @@ public final class MusicModule implements Listener {
     private final File file, folder;
     private final Map<String,Track> tracks=new LinkedHashMap<>();
     private final Map<String,Speaker> speakers=new LinkedHashMap<>();
+    private final Map<UUID,Speaker> discPlayers=new HashMap<>();
     private final BukkitTask ticker;
     private int refreshClock;
     private record Track(String id,String title,NbsSong song){}
@@ -85,6 +86,7 @@ public final class MusicModule implements Listener {
         }
         tracks.clear();tracks.putAll(fresh);
         for(Speaker s:speakers.values())s.reset();
+        discPlayers.clear();
         plugin.getLogger().info("Muzyka: "+tracks.size()+" utworów NBS, "+total+" nut.");
     }
     private void load(){
@@ -130,13 +132,23 @@ public final class MusicModule implements Listener {
                 else if(m.mode==Page.MAIN)draw(p,s,m);
             }
         }
-        if(!enabled())return;
+        if(!enabled()){discPlayers.clear();return;}
         for(Speaker s:speakers.values()){
             if(!s.playing||s.list.isEmpty())continue;
             Location origin=s.location();if(origin==null)continue;
             Track t=tracks.get(s.current());
             if(t==null){step(s,1,false);if(s.list.stream().noneMatch(tracks::containsKey))s.playing=false;safeSave();continue;}
             if(s.elapsed>=t.song.durationTicks()){step(s,1,false);safeSave();continue;}
+            playTick(s,origin,t);
+        }
+        var iter=discPlayers.entrySet().iterator();
+        while(iter.hasNext()){
+            Speaker s=iter.next().getValue();Track t=tracks.get(s.current());Location origin=s.location();
+            if(t==null||origin==null||s.elapsed>=t.song.durationTicks()){iter.remove();continue;}
+            playTick(s,origin,t);
+        }
+    }
+    private void playTick(Speaker s,Location origin,Track t){
             List<NbsSong.Frame> frames=t.song.frames();
             if(s.frame<frames.size()&&frames.get(s.frame).tick()<=s.elapsed){
                 List<Player> listeners=new ArrayList<>();
@@ -154,8 +166,26 @@ public final class MusicModule implements Listener {
                 }
             }
             s.elapsed++;
-        }
     }
+    public Map<String,String> catalog(){
+        Map<String,String> result=new LinkedHashMap<>();tracks.forEach((id,t)->result.put(id,t.title));
+        return Collections.unmodifiableMap(result);
+    }
+    public String trackTitle(String id){return title(id);}
+    public void checkDisc(Player p,String id){
+        if(!enabled()||!p.hasPermission(USE))throw new IllegalArgumentException("Muzyka jest niedostępna.");
+        if(!tracks.containsKey(id))throw new IllegalArgumentException("Brak pliku utworu.");
+        if(discPlayers.containsKey(p.getUniqueId()))throw new IllegalArgumentException("Płyta już gra. /stopdisc");
+        if(discPlayers.size()>=16)throw new IllegalArgumentException("Limit odtwarzanych płyt.");
+    }
+    public void playDisc(Player p,String id){
+        checkDisc(p,id);
+        Location l=p.getLocation();
+        Speaker s=new Speaker("disc",l.getWorld().getUID(),l.getBlockX(),l.getBlockY(),l.getBlockZ());
+        s.range=24;s.volume=80;s.loop=false;s.playing=true;s.list.add(id);
+        discPlayers.put(p.getUniqueId(),s);
+    }
+    public boolean stopDisc(Player p){return discPlayers.remove(p.getUniqueId())!=null;}
     private void msg(CommandSender p,String s){p.sendMessage("§bMuzyka §8» §r"+s);}
     private Speaker find(Block b){return speakers.values().stream().filter(s->s.is(b)).findFirst().orElse(null);}
     private Speaker require(String id){Speaker s=speakers.get(id);if(s==null)throw new IllegalArgumentException("Nie ma odtwarzacza: "+id);return s;}

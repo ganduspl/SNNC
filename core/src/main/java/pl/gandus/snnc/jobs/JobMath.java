@@ -27,6 +27,12 @@ final class JobMath {
         return settings.base+Math.max(0,Math.min(settings.seconds,remaining))*settings.bonus
             +Math.min(5,Math.max(0,streak-1))*settings.base/10;
     }
+    /** Nominal PLN per completed task, at half time and a streak of three. */
+    static int averagePay(int average,int seconds,int remaining,int streak){
+        double speed=Math.max(0,Math.min(seconds,remaining))/(double)Math.max(1,seconds);
+        double factor=0.8+0.4*speed+0.025*(Math.max(1,Math.min(5,streak))-3);
+        return (int)Math.max(1,Math.round(average*factor));
+    }
     static int nextStreak(int streak){return Math.min(6,Math.max(0,streak)+1);}
     static int waitSeconds(int ticks){return Math.max(0,(ticks+19)/20);}
 }

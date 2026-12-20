@@ -58,11 +58,11 @@ public final class JobModule implements Listener {
     }
     private record Streak(String site,int count,long last){}
     private static final class Session {
-        final Site site; final Point start,target,pickup; final long deadline; final BossBar bar;
+        final Site site; final int average; final Point start,target,pickup; final long deadline; final BossBar bar;
         boolean collected; long lastHint; BlockDisplay marker; String markerPoint;
         final UUID token=UUID.randomUUID(); JobPuzzle puzzle; long lastGuiClick; PhysicalWork physical; Material equipment;
-        Session(Site s,Point start,Point target,Point pickup,long now,BossBar bar){
-            site=s;this.start=start;this.target=target;this.pickup=pickup;deadline=now+s.pay.seconds()*SECOND;this.bar=bar;collected=pickup==null;
+        Session(Site s,Point start,Point target,Point pickup,long now,BossBar bar,int average){
+            site=s;this.average=average;this.start=start;this.target=target;this.pickup=pickup;deadline=now+s.pay.seconds()*SECOND;this.bar=bar;collected=pickup==null;
         }
         Point next(){return collected?target:pickup;}
     }
@@ -491,7 +491,7 @@ public final class JobModule implements Listener {
         }
         target=targets.get(rng.nextInt(targets.size()));
         BossBar bar=Bukkit.createBossBar("",BarColor.BLUE,BarStyle.SEGMENTED_10);
-        Session session=new Session(s,start,target,pickup,now,bar);
+        Session session=new Session(s,start,target,pickup,now,bar,average(s));
         p.getPersistentDataContainer().set(previousKey,PersistentDataType.STRING,p.getGameMode().name());
         p.addScoreboardTag(WORK_TAG);
         try{
@@ -537,7 +537,7 @@ public final class JobModule implements Listener {
             if(success){
                 Streak old=streaks.get(p.getUniqueId());
                 int streak=nextStreak(old!=null&&old.site.equals(s.site.id)&&now-old.last<=120*SECOND?old.count:0);
-                int reward=pay(s.site.pay,remaining(s.deadline,now),streak);
+                int reward=averagePay(s.average,s.site.pay.seconds(),remaining(s.deadline,now),streak);
                 Score type=objective(s.site.type.objective).getScore(p.getName()), all=objective("job_all").getScore(p.getName());
                 int oldType=type.getScore(),oldAll=all.getScore(),oldBalance=economy.balance(p);
                 int newType=(int)Math.min(Integer.MAX_VALUE,Math.max(0L,oldType)+reward),newAll=(int)Math.min(Integer.MAX_VALUE,Math.max(0L,oldAll)+reward);
@@ -643,14 +643,15 @@ public final class JobModule implements Listener {
     private boolean enabled(Site s){return plugin.getConfig().getBoolean("modules.jobs",true)&&plugin.getConfig().getBoolean("jobs.enabled."+s.id,true);}
     public String activity(Player p){Session s=sessions.get(p.getUniqueId());return s==null?null:s.site.type.title;}
     public void settingsChanged(){for(Player p:Bukkit.getOnlinePlayers()){Session s=sessions.get(p.getUniqueId());if(s!=null&&!enabled(s.site))cancel(p,"Praca wyłączona.");}}
+    private int defaultAverage(Site s){return Math.max(1,Math.min(100000,s.pay.base()+s.pay.seconds()/2*s.pay.bonus()));}
+    private int average(Site s){return Math.max(1,Math.min(100000,plugin.getConfig().getInt("jobs.average."+s.id,defaultAverage(s))));}
     public List<pl.gandus.snnc.admin.Option> adminOptions(){
         List<pl.gandus.snnc.admin.Option> result=new ArrayList<>();
         for(Site s:sites.values()){
             String id=s.id;String key="jobs."+id+".";
             result.add(((pl.gandus.snnc.core.CorePlugin)plugin).booleanOption("jobs.enabled."+id,s.type.title+" ("+id+")",true));
             result.add(new pl.gandus.snnc.admin.Option(key+"seconds",id+" — czas (s)",5,600,()->site(id).pay.seconds(),v->editPay(id,0,v)));
-            result.add(new pl.gandus.snnc.admin.Option(key+"base",id+" — wypłata PLN",1,10000,()->site(id).pay.base(),v->editPay(id,1,v)));
-            result.add(new pl.gandus.snnc.admin.Option(key+"bonus",id+" — premia PLN/s",0,100,()->site(id).pay.bonus(),v->editPay(id,2,v)));
+            result.add(((pl.gandus.snnc.core.CorePlugin)plugin).numberOption("jobs.average."+id,id+" — średnio PLN/zadanie",defaultAverage(s),1,100000));
         }return result;
     }
     private void editPay(String id,int field,int value){
@@ -698,7 +699,7 @@ public final class JobModule implements Listener {
                 case "list"->{
                     if(a.length>2)return false;
                     if(a.length==1){for(Site s:sites.values())tell(sender,"§f"+s.id+" §8| §b"+s.type.title+" §7("+s.pay.seconds()+" s)");if(sites.isEmpty())tell(sender,"§7Brak prac.");}
-                    else{Site s=site(a[1]);tell(sender,"§f"+s.id+" §7"+s.pay.seconds()+" s | "+s.pay.base()+" PLN + "+s.pay.bonus()+" PLN/s");
+                    else{Site s=site(a[1]);tell(sender,"§f"+s.id+" §7"+s.pay.seconds()+" s | "+average(s)+" PLN średnio/zadanie");
                         for(Point p:points.values())if(p.site.equals(s.id))tell(sender,"§b"+p.id+" §f"+p.role+" §7"+p.item+(p.shelf.isEmpty()?"":" ["+p.shelf+"]")+" @ "+(int)Math.floor(p.x)+" "+(int)Math.floor(p.y)+" "+(int)Math.floor(p.z));}
                 }
                 case "remove"->{
