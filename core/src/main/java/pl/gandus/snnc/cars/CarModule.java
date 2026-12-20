@@ -84,7 +84,7 @@ public final class CarModule implements Listener {
             if(sec!=null)for(String id:sec.getKeys(false)){
                 String k="cars."+id+".";UUID uuid=UUID.fromString(id),owner=UUID.fromString(y.getString(k+"owner"));Model model=Model.valueOf(y.getString(k+"model"));
                 Car c=new Car(uuid,owner,y.getString(k+"owner-name",owner.toString()),model,clamp(y.getDouble(k+"fuel",model.tank),0,model.tank),clamp(y.getDouble(k+"condition",100),0,100));
-                c.grip=Math.max(0,Math.min(3,y.getInt(k+"grip")));c.color=Math.max(-1,Math.min(COLORS.length-1,y.getInt(k+"color",-1)));c.exhaust=Math.max(0,Math.min(3,y.getInt(k+"exhaust")));c.engine=Math.max(0,Math.min(3,y.getInt(k+"engine")));c.spoiler=y.getBoolean(k+"spoiler");c.neon=y.getBoolean(k+"neon");cars.put(uuid,c);
+                c.grip=Math.max(-2,Math.min(3,y.getInt(k+"grip")));c.color=Math.max(-1,Math.min(COLORS.length-1,y.getInt(k+"color",-1)));c.exhaust=Math.max(0,Math.min(3,y.getInt(k+"exhaust")));c.engine=Math.max(0,Math.min(3,y.getInt(k+"engine")));c.spoiler=y.getBoolean(k+"spoiler");c.neon=y.getBoolean(k+"neon");cars.put(uuid,c);
             }
             if(cars.size()>CAP)throw new IOException("Limit pojazdów przekroczony.");
             var debts=y.getConfigurationSection("fuel-bills");
@@ -375,8 +375,8 @@ public final class CarModule implements Listener {
             r.slip=slip(r.slip,r.kmh,keys.side(),drifting,r.car.grip);
             double throttle=drifting?0:keys.forward();
             r.kmh=drive(r.kmh,throttle,keys.brake()&&!drifting,max,CarRules.accelerationFor(m,cfg("acceleration-percent",115,50,200))*(1+.18*r.car.engine),driver&&canDrive(r.car.fuel,r.car.condition));
-            if(drifting)r.kmh=Math.max(0,r.kmh-.31);
-            double nextYaw=(r.yaw+steering(r.kmh,keys.side())*(drifting?1.7:1+.04*r.car.grip))%360;
+            if(drifting)r.kmh=Math.max(0,r.kmh-.17);
+            double nextYaw=(r.yaw+steering(r.kmh,keys.side())*(drifting?1.7:1+.04*Math.max(0,r.car.grip)))%360;
             Location rotated=l.clone();rotated.setYaw((float)nextYaw);
             if(Math.abs(nextYaw-r.yaw)>.001&&bodyClear(rotated,m)&&!otherCar(rotated,r,m))r.yaw=nextYaw;
             l.setYaw((float)r.yaw);l.setPitch(0);
@@ -450,8 +450,13 @@ public final class CarModule implements Listener {
             int slot=28+n;m.items.put(slot,"exhaust:"+n);
             i.setItem(slot,icon(new Material[]{Material.COAL,Material.CAMPFIRE,Material.BLAZE_POWDER,Material.SOUL_CAMPFIRE}[n],"§b"+EXHAUST_NAMES[n],c.exhaust==n?"§aZałożony":"§e"+(n==0?0:cfg("exhaust-price",750,0,1000000))+" PLN"));
         }
+        m.items.put(43,"less-grip");
+        i.setItem(43,icon(Material.RABBIT_FOOT,"§6§lDrift §8• §fZmniejsz przyczepność",
+            "§7Poziom: §f"+c.grip+" §8(-2 do +3)","§7Niższy poziom wydłuża poślizg.",
+            c.grip<=-2?"§6Maksymalny poślizg":"§eLPM §fObniż o 1 bez zwrotu",
+            "§7Powrót do 0 z minusa jest darmowy."));
         m.items.put(34,"grip");
-        i.setItem(34,icon(Material.BLACK_DYE,"§b§lOpony  §f"+c.grip+"/3","§7Wyższa przyczepność skraca poślizg","§7i ułatwia wyjście z zakrętu.","§8","§eLPM  §fZwiększ  §a"+(c.grip==3?"MAX":cfg("grip-price",1200,0,1000000)+" PLN"),"§ePPM  §fZmniejsz bez zwrotu","§7Ponowne zwiększenie jest płatne"));
+        i.setItem(34,icon(Material.BLACK_DYE,"§b§lOpony  §f"+c.grip+"/3","§7Wyższa przyczepność skraca poślizg","§7i ułatwia wyjście z zakrętu.","§8","§eLPM  §fZwiększ  §a"+(c.grip==3?"MAX":c.grip<0?"0 PLN":cfg("grip-price",1200,0,1000000)+" PLN"),"§ePPM  §fZmniejsz bez zwrotu","§7Poziomy +1 do +3 są płatne"));
         m.items.put(33,"engine");i.setItem(33,icon(Material.PISTON,"§bSilnik "+c.engine+"/3","§7+18% przyspieszenia / poziom","§7+8% prędkości / poziom",c.engine==3?"§aMaksymalny poziom":"§e"+cfg("engine-price",3500,0,1000000)*(c.engine+1)+" PLN"));
         m.items.put(37,"spoiler");i.setItem(37,icon(Material.IRON_TRAPDOOR,"§bSpoiler",c.spoiler?"§aZałożony — kliknij, aby zdjąć":"§e"+cfg("spoiler-price",800,0,1000000)+" PLN"));
         m.items.put(39,"neon");i.setItem(39,icon(Material.SEA_LANTERN,"§bNeon pod autem",c.neon?"§aWłączony — kliknij, aby zdjąć":"§e"+cfg("neon-price",1000,0,1000000)+" PLN"));
@@ -467,8 +472,8 @@ public final class CarModule implements Listener {
         }else if(choice.startsWith("exhaust:")){
             exhaust=Integer.parseInt(choice.substring(8));if(exhaust<0||exhaust>3||exhaust==oldExhaust)return;amount=exhaust==0?0:cfg("exhaust-price",750,0,1000000);
         }else if(choice.equals("grip")||choice.equals("less-grip")){
-            if(choice.equals("grip")){if(grip>=3)return;grip++;amount=cfg("grip-price",1200,0,1000000);}
-            else{if(grip==0)return;grip--;}
+            if(choice.equals("grip")){if(grip>=3)return;grip++;amount=grip<=0?0:cfg("grip-price",1200,0,1000000);}
+            else{if(grip<=-2)return;grip--;}
         }else if(choice.equals("engine")){
             if(engine>=3)return;engine++;amount=cfg("engine-price",3500,0,1000000)*engine;
         }else if(choice.equals("spoiler")){spoiler=!spoiler;amount=spoiler?cfg("spoiler-price",800,0,1000000):0;}

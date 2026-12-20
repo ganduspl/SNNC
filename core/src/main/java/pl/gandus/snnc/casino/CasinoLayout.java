@@ -20,6 +20,10 @@ enum CasinoLayout {
     private static int[] range(){return java.util.stream.IntStream.range(0,25).toArray();}
     static CasinoLayout modern(Game game){return valueOf(game.name());}
     static boolean supportsWall(Game game){return game==Game.SLOTS||game==Game.MINES||game==Game.CRASH;}
+    static float pitch(boolean model,boolean vertical){return model&&vertical?.62f:1f;}
+    static Point compactAnchor(double x,double y,double z,int dx,int dz){
+        return local(x,y,z,dx,dz,true,.5,.5,0);
+    }
     int size(){return slots.length;}
     int at(int index){return slots[index];}
     int index(int logical){for(int i=0;i<slots.length;i++)if(slots[i]==logical)return i;return -1;}

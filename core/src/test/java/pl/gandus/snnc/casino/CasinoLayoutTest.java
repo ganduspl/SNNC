@@ -4,6 +4,20 @@ public class CasinoLayoutTest {
     static int checks;
     static void check(boolean b){checks++;if(!b)throw new AssertionError("Check "+checks);}
     public static void main(String[] args){
+        for(int[] axis:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
+            int dx=axis[0],dz=axis[1];
+            var a=CasinoLayout.compactAnchor(-4.5,20.5,10.5,dx,dz);
+            var supports=new java.util.HashSet<String>();
+            double pitch=CasinoLayout.pitch(true,true);
+            check(pitch*.86<pitch && pitch*3<2);
+            check(CasinoLayout.pitch(false,true)==1&&CasinoLayout.pitch(true,false)==1);
+            for(int i=0;i<9;i++){
+                var pos=CasinoLayout.local(a.x(),a.y(),a.z(),dx,dz,true,
+                    CasinoLayout.CRASH.right(i)*pitch,CasinoLayout.CRASH.forward(i)*pitch,0);
+                supports.add(Math.floor(pos.x())+":"+Math.floor(pos.y())+":"+Math.floor(pos.z()));
+            }
+            check(supports.size()==4);
+        }
         int[] sizes={25,15,9,12,15,9};
         Game[] games={Game.ROULETTE,Game.BLACKJACK,Game.SLOTS,Game.DICE,Game.MINES,Game.CRASH};
         for(int j=0;j<games.length;j++){

@@ -36,7 +36,7 @@ final class CarRules {
         return toward(v,target,rate);
     }
     static double toward(double current,double target,double amount){return current<target?Math.min(target,current+amount):Math.max(target,current-amount);}
-    static double steering(double kmh,double input){double s=Math.abs(kmh);if(s<.6)return 0;return -clamp(input,-1,1)*Math.signum(kmh)*Math.min(3.2,s*.19)/(1+s/52);}
+    static double steering(double kmh,double input){double s=Math.abs(kmh);if(s<.6)return 0;return -clamp(input,-1,1)*Math.signum(kmh)*1.16*Math.min(3.2,s*.19)/(1+s/52);}
     static boolean rectanglesOverlap(double ax,double az,double ayaw,double aw,double al,double bx,double bz,double byaw,double bw,double bl){
         double a=Math.toRadians(ayaw),b=Math.toRadians(byaw),dx=bx-ax,dz=bz-az;
         for(double axis:new double[]{a,a+Math.PI/2,b,b+Math.PI/2}){
@@ -49,10 +49,10 @@ final class CarRules {
     }
     static double slip(double old,double speed,double side,boolean handbrake,int grip){
         if(speed<8)return 0;
-        double g=clamp(grip,0,3);
+        double g=clamp(grip,-2,3);
         if(handbrake&&speed>=25&&Math.abs(side)>.1)
             return toward(old,clamp(side,-1,1)*(36-5*g)*Math.min(1,speed/45),2.6);
-        return toward(old,0,1.65+.65*g);
+        return toward(old,0,1.10+.20*g+.20*Math.max(0,g));
     }
     static double damage(double lastKmh){return clamp(Math.abs(lastKmh)/6d,1,25);}
     static boolean canDrive(double fuel,double condition){return fuel>0.0001&&condition>0.0001;}

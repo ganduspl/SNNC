@@ -523,7 +523,7 @@ public final class JobModule implements Listener {
                 case TRASH->"PPM na kompostowniku";
                 case COURIER->"Podążaj za światłami i kliknij cel";
             };
-            p.sendTitle(accent(s.type)+"§l"+s.type.title,"§f"+tip,3,28,6);
+            p.sendActionBar(COLORS.deserialize(accent(s.type)+"◆ §f"+tip));
             p.playSound(p.getLocation(),Sound.BLOCK_NOTE_BLOCK_PLING,.45f,1.3f);
         }catch(RuntimeException ex){sessions.remove(p.getUniqueId());bar.removeAll();clearMarker(session);if(session.physical!=null)session.physical.clear();recover(p);throw ex;}
     }
@@ -585,7 +585,7 @@ public final class JobModule implements Listener {
                     case COURIER->"PACZKA DOSTARCZONA";case CLEANER->"TEREN CZYSTY";
                     case TRASH->"ODPADY POSORTOWANE";case WAREHOUSE->"ŁADUNEK ODŁOŻONY";
                 };
-                p.sendTitle(accent(s.site.type)+"§l"+done,"§a§l+"+reward+" PLN  §8•  §fSeria §e×"+streak,3,28,8);
+                p.sendActionBar(COLORS.deserialize(accent(s.site.type)+done+"  §a+"+reward+" PLN  §8•  §fSeria §e×"+streak));
                 p.playSound(p.getLocation(),Sound.ENTITY_EXPERIENCE_ORB_PICKUP,.5f,1.1f);
                 p.spawnParticle(Particle.VILLAGER_HAPPY,p.getLocation().add(0,1.2,0),12,.4,.4,.4,0);
                 refreshRanks();

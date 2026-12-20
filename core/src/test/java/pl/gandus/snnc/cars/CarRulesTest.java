@@ -40,6 +40,13 @@ public class CarRulesTest {
     for(int t=0;t<25;t++){loose=slip(loose,65,1,true,0);tight=slip(tight,65,1,true,3);}
     if(loose!=36||tight!=21||slip(0,0,1,true,0)!=0||slip(0,-35,1,true,0)!=0||slip(0,60,-1,true,0)>=0)throw new AssertionError("drift");
     for(int t=0;t<10;t++){loose=slip(loose,65,0,false,0);tight=slip(tight,65,0,false,3);}
+    double drift=0;
+    for(int i=0;i<30;i++)drift=slip(drift,65,1,true,-2);
+    if(Math.abs(drift-46)>.001||Math.abs(steering(50,1))<1.8)throw new AssertionError("drift setup");
+    for(int i=0;i<40;i++)drift=slip(drift,65,0,false,-2);
+    if(drift<17||drift>19)throw new AssertionError("drift duration");
+    for(int i=0;i<30;i++)drift=slip(drift,65,0,false,-2);
+    if(drift!=0)throw new AssertionError("drift end");
     if(tight!=0||loose<=0)throw new AssertionError("grip recovery");
     System.out.println("CarRulesTest OK: "+(checks+18)+" checks");
   }
