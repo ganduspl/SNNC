@@ -52,6 +52,7 @@ public final class CreativeRental implements Listener {
         Bukkit.getPluginManager().registerEvents(this,plugin);
         task=Bukkit.getScheduler().runTaskTimer(plugin,this::pulse,20L,20L);
     }
+    public void settingsChanged(){Settings next=load();verifyObjectives();if(!next.enabled)suspendManaged();settings=next;unhealthy=false;refreshPanels();}
     public boolean running() { return settings.enabled && !unhealthy; }
     private Settings load() {
         var c=plugin.getConfig();
@@ -159,7 +160,7 @@ public final class CreativeRental implements Listener {
         catch(RuntimeException e){plugin.getLogger().log(Level.WARNING,"Creative operation failed",e);tell(p,"§cOperacja nie powiodła się. Sprawdź log.");}
     }
     private void pulse() {
-        if(!running())return;
+        if(!running()){if(!settings.enabled)suspendManaged();return;}
         try{
             for(Player p:Bukkit.getOnlinePlayers()){
                 int old=time(p);
@@ -199,7 +200,7 @@ public final class CreativeRental implements Listener {
         return p.getNearbyEntities(5,5,5).stream().anyMatch(e->e instanceof Interaction && (e.getScoreboardTags().contains(PANEL)||WallPanel.own(e)));
     }
     @EventHandler public void join(PlayerJoinEvent e) {
-        if(running())safe(e.getPlayer(),()->applyMode(e.getPlayer()));
+        if(running())safe(e.getPlayer(),()->applyMode(e.getPlayer()));else if(!settings.enabled)safe(e.getPlayer(),()->suspendPlayer(e.getPlayer()));
     }
     @EventHandler public void quit(PlayerQuitEvent e) { interactions.remove(e.getPlayer().getUniqueId()); }
 
@@ -380,9 +381,10 @@ public final class CreativeRental implements Listener {
         String prefix=args[args.length-1].toLowerCase(Locale.ROOT);
         return opts.stream().filter(x->x.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();
     }
+    private void suspendPlayer(Player p){if(!exempt(p)&&!job(p)&&(p.getScoreboardTags().contains(MANAGED)||existing(p,"cr_on")==1))survival(p);}
     private void suspendManaged(){
         for(Player p:Bukkit.getOnlinePlayers()){
-            try{if(!exempt(p)&&!job(p)&&(p.getScoreboardTags().contains(MANAGED)||existing(p,"cr_on")==1))survival(p);}
+            try{suspendPlayer(p);}
             catch(RuntimeException e){plugin.getLogger().log(Level.WARNING,"Nie zawieszono Creative dla "+p.getName(),e);}
         }
     }

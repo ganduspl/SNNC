@@ -53,6 +53,7 @@ public final class WorldEditRental implements Listener {
         Bukkit.getPluginManager().registerEvents(this,plugin);
         task=Bukkit.getScheduler().runTaskTimer(plugin,this::pulse,20L,20L);
     }
+    public void settingsChanged(){Settings next=load();verifyObjectives();if(!next.enabled)suspendManaged();settings=next;unhealthy=false;refreshPanels();for(Player p:Bukkit.getOnlinePlayers())safe(p,()->applyAccess(p));}
     public boolean running() { return settings.enabled && !unhealthy && Bukkit.getPluginManager().isPluginEnabled("WorldEdit"); }
     private Settings load() {
         var c=plugin.getConfig();

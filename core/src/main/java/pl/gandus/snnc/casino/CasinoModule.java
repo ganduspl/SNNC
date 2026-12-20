@@ -34,6 +34,7 @@ public final class CasinoModule implements Listener {
     private record Bet(UUID player,String name,int stake,int choice,int number){}
     private static class Round{
         final LinkedHashMap<UUID,Bet> bets=new LinkedHashMap<>();
+        int betTicks=120;
         int elapsed=0,result=0,crash=100,multiplier=100,safe=0,lastPocket=-1,lastSound=-10;
         int[] symbols=new int[3];
         final List<Integer> deck=new ArrayList<>(),hand=new ArrayList<>(),dealer=new ArrayList<>();
@@ -160,6 +161,7 @@ public final class CasinoModule implements Listener {
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void interactAt(PlayerInteractAtEntityEvent e){panel(e);}
     @EventHandler public void quit(PlayerQuitEvent e){selections.remove(e.getPlayer().getUniqueId());clicks.remove(e.getPlayer().getUniqueId());}
     private void action(Player p,Table t,int slot){
+        if(!enabled(t.spec.game()))throw new IllegalArgumentException("Ta gra jest wyłączona.");
         Game game=t.spec.game();Selection s=selected(p,t);
         if(slot>=20){
             switch(slot){case 20->s.stake=CasinoMath.stake(s.stake,-10);case 21->s.stake=CasinoMath.stake(s.stake,10);case 22->s.stake=CasinoMath.stake(s.stake,100);case 23->s.stake=10;case 24->{bet(p,t,s);return;}default->{}}
@@ -202,14 +204,14 @@ public final class CasinoModule implements Listener {
             int wait=CasinoEffectsMath.cooldownSeconds(t.idle,left);
             if(wait>0)throw new IllegalArgumentException("Następna runda za "+wait+" s.");
         }
-        if(current!=null&&(g!=Game.ROULETTE||current.elapsed>=120))throw new IllegalArgumentException("Runda trwa. Poczekaj na jej zakończenie.");
+        if(current!=null&&(g!=Game.ROULETTE||current.elapsed>=current.betTicks))throw new IllegalArgumentException("Runda trwa. Poczekaj na jej zakończenie.");
         if(current!=null&&current.bets.size()>=32)throw new IllegalArgumentException("Limit 32 zakładów w rundzie.");
         if(t.status==null||!t.status.isValid())throw new IllegalArgumentException("Stanowisko nie jest w pełni wczytane.");
         // Precompute the result before reserving any money. A bet is irrevocably locked until settlement.
         Round fresh=current==null?new Round():current;
         if(current==null){
             switch(g){
-                case ROULETTE->fresh.result=rng.nextInt(37);
+                case ROULETTE->{fresh.result=rng.nextInt(37);fresh.betTicks=20*Math.max(1,Math.min(120,plugin.getConfig().getInt("casino.roulette-betting-seconds",6)));}
                 case SLOTS->{for(int i=0;i<3;i++)fresh.symbols[i]=rng.nextInt(SYMBOLS.length);}
                 case DICE->{fresh.symbols[0]=1+rng.nextInt(6);fresh.symbols[1]=1+rng.nextInt(6);}
                 case BLACKJACK->{for(int i=0;i<52;i++)fresh.deck.add(i);Collections.shuffle(fresh.deck,rng);fresh.hand.add(draw(fresh));fresh.dealer.add(draw(fresh));fresh.hand.add(draw(fresh));fresh.dealer.add(draw(fresh));}
@@ -223,7 +225,7 @@ public final class CasinoModule implements Listener {
         t.round=fresh;
         if(current==null){t.idle=0;for(int i=0;i<25;i++){tile(t,i,CasinoVisual.material(g,i));String text=CasinoVisual.label(g,i);if(!text.isEmpty())label(t,i,text);}}
         msg(p,"§aZakład przyjęty: §f"+s.stake+" PLN §8| "+choice(g,s));p.playSound(p.getLocation(),Sound.BLOCK_NOTE_BLOCK_PLING,.45f,1.3f);
-        if(g==Game.ROULETTE)status(t,"§b§lRuletka\n§7Zakłady: §f"+fresh.bets.size()+" §8| §b"+Math.max(1,(120-fresh.elapsed+19)/20)+" s");
+        if(g==Game.ROULETTE)status(t,"§b§lRuletka\n§7Zakłady: §f"+fresh.bets.size()+" §8| §b"+Math.max(1,(fresh.betTicks-fresh.elapsed+19)/20)+" s");
         else if(g==Game.BLACKJACK){showBlackjack(t,false);if(CasinoMath.hand(fresh.hand)==21||CasinoMath.hand(fresh.dealer)==21)finishBlackjack(t);}
         else if(g==Game.MINES)status(t,"§b§lMines\n§f"+placed.name+"\n§7Odkryj bezpieczne pole. 2 miny.");
         else status(t,"§b§l"+g.title+"\n§f"+placed.name+" §8| §b"+placed.stake+" PLN");
@@ -274,11 +276,11 @@ public final class CasinoModule implements Listener {
         try{CasinoEffects.click(t.spec,sound,volume,pitch);}catch(RuntimeException cosmetic){plugin.getLogger().log(Level.FINE,"Nie odtworzono dźwięku maszyny",cosmetic);}
     }
     private void roulette(Table t,Round r){
-        if(r.elapsed<120){
-            if(r.elapsed%20==0)status(t,"§b§lRuletka\n§7Zakłady: §f"+r.bets.size()+" §8| §b"+(120-r.elapsed)/20+" s");
+        if(r.elapsed<r.betTicks){
+            if(r.elapsed%20==0)status(t,"§b§lRuletka\n§7Zakłady: §f"+r.bets.size()+" §8| §b"+(r.betTicks-r.elapsed+19)/20+" s");
             return;
         }
-        int animation=r.elapsed-120;
+        int animation=r.elapsed-r.betTicks;
         if(animation<CasinoEffectsMath.WHEEL_TICKS){
             double position=CasinoEffectsMath.wheelPosition(r.result,animation);
             visual.ball(t.ball,t.spec,position);
@@ -297,7 +299,9 @@ public final class CasinoModule implements Listener {
         }
         t.round=null;cooldown(t);ranksDirty=true;status(t,"§b§lRuletka\n"+(n==0?"§a":CasinoMath.red(n)?"§c":"§f")+"§l"+n+" "+CasinoMath.color(n));
     }
-    private void cooldown(Table t){t.idle=100;roundCooldown.put(t.spec.id(),System.nanoTime()+5_000_000_000L);}
+    private boolean enabled(Game g){return plugin.getConfig().getBoolean("modules.casino",true)&&plugin.getConfig().getBoolean("casino.games."+g.name().toLowerCase(Locale.ROOT)+".enabled",true);}
+    public void settingsChanged(){for(Table t:new ArrayList<>(tables.values()))if(!enabled(t.spec.game())){refund(t);roundCooldown.remove(t.spec.id());t.idle=0;restore(t);}}
+    private void cooldown(Table t){int seconds=Math.max(0,Math.min(300,plugin.getConfig().getInt("casino.games."+t.spec.game().name().toLowerCase(Locale.ROOT)+".cooldown",5)));t.idle=Math.max(2,seconds*20);roundCooldown.put(t.spec.id(),System.nanoTime()+seconds*1_000_000_000L);}
     private void tickTable(Table t){
         Round r=t.round;
         if(r==null){
@@ -338,7 +342,7 @@ public final class CasinoModule implements Listener {
             if(t!=null)try{restore(t);}catch(RuntimeException e){plugin.getLogger().log(Level.WARNING,"Błąd odświeżenia stołu",e);}
         }
         for(Table t:new ArrayList<>(tables.values())){
-            try{if(t.round!=null||t.idle>0) tickTable(t);}
+            try{if(!enabled(t.spec.game())){if(t.round!=null)refund(t);else if(t.idle!=0){t.idle=0;restore(t);}}else if(t.round!=null||t.idle>0) tickTable(t);}
             catch(RuntimeException e){
                 plugin.getLogger().log(Level.SEVERE,"Błąd rundy "+t.spec.id(),e);
                 refund(t);

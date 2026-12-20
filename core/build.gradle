@@ -85,3 +85,11 @@ tasks.register('worldEditTest', JavaExec) {
 }
 check.dependsOn worldEditTest
 test.dependsOn worldEditTest
+
+tasks.register('adminTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'pl.gandus.snnc.admin.OptionTest'
+}
+check.dependsOn adminTest
+test.dependsOn adminTest

@@ -65,10 +65,11 @@ public final class BankModule implements Listener {
     }
     private static void msg(CommandSender p,String s){p.sendMessage("§b§lBank §8» §r"+s);}
     private static Player player(CommandSender s){if(s instanceof Player p)return p;throw new IllegalArgumentException("Ta komenda wymaga gracza.");}
-    private static void requireUse(Player p) {
+    private void requireUse(Player p) {
+        if(!plugin.getConfig().getBoolean("modules.bank",true))throw new IllegalArgumentException("Bankomaty są wyłączone.");
         if(!p.hasPermission(USE))throw new IllegalArgumentException("Nie masz uprawnień.");
     }
-    private static void requireNear(Player p) {
+    private void requireNear(Player p) {
         requireUse(p);
         if(!AtmPanel.near(p))throw new IllegalArgumentException("Podejdź do bankomatu (maksymalnie 6 bloków).");
     }

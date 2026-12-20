@@ -30,3 +30,44 @@ worldedit-rental:
     '10': 35
     '30': 90
     '60': 150
+
+# Centralny panel administracyjny /snncadmin.
+modules:
+  bank: true
+  casino: true
+  jobs: true
+  rp: true
+casino:
+  roulette-betting-seconds: 6
+  games:
+    roulette:
+      enabled: true
+      cooldown: 5
+    slots:
+      enabled: true
+      cooldown: 5
+    dice:
+      enabled: true
+      cooldown: 5
+    blackjack:
+      enabled: true
+      cooldown: 5
+    mines:
+      enabled: true
+      cooldown: 5
+    crash:
+      enabled: true
+      cooldown: 5
+rp:
+  jail-enabled: true
+  jail-seconds: 60
+  jail-fine: 80
+  raid-base: 4
+  raid-step: 2
+  raid-max: 20
+  jobs:
+    lab: true
+    grow: true
+hud:
+  sidebar: true
+  tab: true

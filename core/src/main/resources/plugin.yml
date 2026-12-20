@@ -6,6 +6,15 @@ author: ganduspl
 softdepend: [WorldEdit]
 description: Glowny plugin serwera SNNC - ekonomia i creative
 commands:
+  snncadmin:
+    description: Centralny panel administracyjny
+    usage: /snncadmin [list|set <klucz> <wartosc>]
+    aliases: [snncsettings]
+    permission: snnc.admin.settings
+  hud:
+    description: Wlacz lub wylacz swoj scoreboard i TAB
+    usage: /hud <on|off|toggle>
+    permission: snnc.hud.use
   snnc:
     description: Status SNNC-Core
     usage: /snnc
@@ -84,6 +93,10 @@ commands:
     usage: /rpadmin <zone|dealer|jail|exit|release|raid>
     permission: snnc.rp.admin
 permissions:
+  snnc.admin.settings:
+    default: op
+  snnc.hud.use:
+    default: true
   snnc.werent.use:
     default: true
   snnc.werent.admin:

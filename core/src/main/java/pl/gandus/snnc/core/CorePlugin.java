@@ -18,6 +18,9 @@ import pl.gandus.snnc.casino.CasinoModule;
 import pl.gandus.snnc.system.RestartManager;
 import pl.gandus.snnc.jobs.JobModule;
 import pl.gandus.snnc.rp.RpModule;
+import pl.gandus.snnc.admin.*;
+import java.nio.file.*;
+import java.io.IOException;
 import java.text.NumberFormat;
 import java.util.*;
 import java.util.logging.Level;
@@ -33,7 +36,9 @@ public final class CorePlugin extends JavaPlugin implements Listener {
     private RestartManager restart;
     private JobModule jobs;
     private RpModule rp;
+    private AdminPanel adminPanel; private PlayerHud hud;
     @Override public void onEnable() {
+        saveDefaultConfig();
         textEditor = new TextEditor(this);
         restart = new RestartManager(this);
         try {
@@ -59,6 +64,8 @@ public final class CorePlugin extends JavaPlugin implements Listener {
             try { rp=new RpModule(this,economy); }
             catch(RuntimeException e){getLogger().log(Level.SEVERE,"Podziemie niedostępne.",e);}
         }
+        adminPanel=new AdminPanel(this);
+        if(economy!=null)hud=new PlayerHud(this);
         getLogger().info("SNNC-Core " + getDescription().getVersion() + " gotowy.");
     }
     @EventHandler public void onJoin(PlayerJoinEvent event) {
@@ -84,6 +91,8 @@ public final class CorePlugin extends JavaPlugin implements Listener {
         if (!sender.hasPermission(ADMIN)) throw new IllegalArgumentException("Nie masz uprawnień.");
     }
     @Override public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
+        if(cmd.getName().equals("snncadmin"))return adminPanel.command(sender,args);
+        if(cmd.getName().equals("hud"))return hud!=null&&sender instanceof Player p&&hud.command(p,args);
         if (cmd.getName().equals("snnctext")) return textEditor.command(sender,args);
         if(cmd.getName().equals("snncrestart")) return restart.command(sender,args);
         if(Set.of("czarnyrynek","rpadmin").contains(cmd.getName())){
@@ -105,10 +114,10 @@ public final class CorePlugin extends JavaPlugin implements Listener {
         if (cmd.getName().equals("snnc")) {
             message(sender, "System", "§aCore działa. §7Wersja: §f" + getDescription().getVersion()
                 + " §8| §7Economy: " + (economy != null ? "§awłączone" : "§cwyłączone")
-                + " §8| §7Kasyno: " + (casino != null ? "§awłączone" : "§cwyłączone")
-                + " §8| §7Prace: " + (jobs != null ? "§awłączone" : "§cwyłączone")
-                + " §8| §7Podziemie: " + (rp!=null?"§awłączone":"§cwyłączone")
-                + " §8| §7Bank: " + (bank != null ? "§awłączony" : "§cwyłączony")
+                + " §8| §7Kasyno: " + (casino != null && getConfig().getBoolean("modules.casino",true) ? "§awłączone" : "§cwyłączone")
+                + " §8| §7Prace: " + (jobs != null && getConfig().getBoolean("modules.jobs",true) ? "§awłączone" : "§cwyłączone")
+                + " §8| §7Podziemie: " + (rp!=null&&getConfig().getBoolean("modules.rp",true)?"§awłączone":"§cwyłączone")
+                + " §8| §7Bank: " + (bank != null && getConfig().getBoolean("modules.bank",true) ? "§awłączony" : "§cwyłączony")
                 + " §8| §7Creative: " + (creative != null && creative.running() ? "§awłączone" : "§cwyłączone")
                 + " §8| §7WorldEdit: " + (worldedit!=null&&worldedit.running()?"§awłączone":"§cwyłączone"));
             return true;
@@ -167,6 +176,8 @@ public final class CorePlugin extends JavaPlugin implements Listener {
         return true;
     }
     @Override public List<String> onTabComplete(CommandSender sender, Command cmd, String alias, String[] args) {
+        if(cmd.getName().equals("snncadmin"))return adminPanel.complete(sender,args);
+        if(cmd.getName().equals("hud"))return List.of("on","off","toggle");
         if (cmd.getName().equals("snnctext")) return textEditor.complete(sender,args);
         if(cmd.getName().equals("snncrestart")) return sender.hasPermission("snnc.restart.admin")?restart.complete(args):List.of();
         if(Set.of("czarnyrynek","rpadmin").contains(cmd.getName()))return rp==null?List.of():rp.complete(sender,cmd.getName(),args);
@@ -188,7 +199,71 @@ public final class CorePlugin extends JavaPlugin implements Listener {
         String prefix = args[args.length - 1].toLowerCase(Locale.ROOT);
         return options.stream().filter(x -> x.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();
     }
-    @Override public void onDisable() { if(rp!=null)rp.disable(); if(jobs!=null)jobs.disable(); if(restart!=null)restart.stop(); if(casino!=null)casino.disable(); if (bank != null) bank.disable(); if (creative != null) creative.disable(); if(worldedit!=null)worldedit.disable(); }
+    @Override public void onDisable() { if(hud!=null)hud.disable(); if(rp!=null)rp.disable(); if(jobs!=null)jobs.disable(); if(restart!=null)restart.stop(); if(casino!=null)casino.disable(); if (bank != null) bank.disable(); if (creative != null) creative.disable(); if(worldedit!=null)worldedit.disable(); }
+    public boolean creativeEnabled(){return creative!=null&&creative.running();}
+    public boolean worldEditEnabled(){return worldedit!=null&&worldedit.running();}
+    public String activity(Player p){
+        String r=rp==null?null:rp.activity(p);if(r!=null)return r;
+        String j=jobs==null?null:jobs.activity(p);return j!=null?j:"Wolny";
+    }
+    public long jailSeconds(Player p){return rp==null?0:rp.jailSeconds(p);}
+    private void writeConfig(){
+        Path target=getDataFolder().toPath().resolve("config.yml"),tmp=target.resolveSibling("config.yml.admin.tmp");
+        try{Files.createDirectories(target.getParent());getConfig().save(tmp.toFile());try{Files.move(tmp,target,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}catch(AtomicMoveNotSupportedException e){Files.move(tmp,target,StandardCopyOption.REPLACE_EXISTING);}}
+        catch(IOException e){throw new IllegalStateException("Nie zapisano ustawień.",e);}
+    }
+    private void applySetting(String key){
+        if(key.equals("modules.bank")&&bank!=null&&!getConfig().getBoolean(key,true))bank.disable();
+        if(key.startsWith("creative.")&&creative!=null)creative.settingsChanged();
+        if(key.startsWith("worldedit-rental.")&&worldedit!=null)worldedit.settingsChanged();
+        if((key.equals("modules.casino")||key.startsWith("casino."))&&casino!=null)casino.settingsChanged();
+        if((key.equals("modules.jobs")||key.startsWith("jobs.enabled."))&&jobs!=null)jobs.settingsChanged();
+        if((key.equals("modules.rp")||key.startsWith("rp."))&&rp!=null)rp.settingsChanged();
+        if(key.startsWith("hud.")&&hud!=null)hud.refresh();
+    }
+    private void change(String key,Object value){
+        Object previous=getConfig().get(key);getConfig().set(key,value);
+        try{writeConfig();}catch(RuntimeException ex){getConfig().set(key,previous);throw ex;}
+        try{applySetting(key);}catch(RuntimeException ex){
+            getLogger().log(Level.WARNING,"Błąd zastosowania ustawienia "+key,ex);
+            getConfig().set(key,previous);
+            try{writeConfig();applySetting(key);}catch(RuntimeException restore){ex.addSuppressed(restore);getLogger().log(Level.SEVERE,"Nie przywrócono ustawienia "+key,restore);}
+            throw new IllegalStateException("Nie zastosowano ustawienia. Sprawdź log.",ex);
+        }
+    }
+    public Option booleanOption(String key,String label,boolean def){return new Option(key,label,0,1,()->getConfig().getBoolean(key,def)?1:0,v->change(key,v==1));}
+    public Option numberOption(String key,String label,int def,int min,int max){return new Option(key,label,min,max,()->Math.max(min,Math.min(max,getConfig().getInt(key,def))),v->change(key,v));}
+    public List<Option> adminOptions(int category){
+        List<Option> list=new ArrayList<>();
+        switch(category){
+            case 0->{
+                list.add(booleanOption("modules.bank","Bankomaty",true));list.add(booleanOption("modules.casino","Kasyno",true));
+                list.add(booleanOption("modules.jobs","Prace legalne",true));list.add(booleanOption("modules.rp","Czarny rynek",true));
+                list.add(booleanOption("creative.enabled","Wypożyczalnia Creative",true));list.add(booleanOption("worldedit-rental.enabled","Wypożyczalnia WorldEdit",true));
+            }
+            case 1->{if(jobs!=null)list.addAll(jobs.adminOptions());}
+            case 2,3->{if(rp!=null)list.addAll(rp.adminOptions(category==2));}
+            case 4->{
+                String[] games={"roulette","slots","dice","blackjack","mines","crash"},labels={"Ruletka","Automaty","Kości","Blackjack","Mines","Crash"};
+                for(int i=0;i<games.length;i++){
+                    String path="casino.games."+games[i]+".";
+                    list.add(booleanOption(path+"enabled",labels[i],true));
+                    list.add(numberOption(path+"cooldown",labels[i]+" — przerwa (s)",5,0,300));
+                }
+                list.add(numberOption("casino.roulette-betting-seconds","Ruletka — przyjmowanie zakładów (s)",6,1,120));
+            }
+            case 5->{
+                int[] minutes={1,5,10,30,60},prices={5,20,35,90,150};
+                for(int i=0;i<minutes.length;i++){
+                    list.add(numberOption("creative.prices."+minutes[i],"Creative "+minutes[i]+" min (PLN)",prices[i],1,1000000));
+                    list.add(numberOption("worldedit-rental.prices."+minutes[i],"WorldEdit "+minutes[i]+" min (PLN)",prices[i],1,1000000));
+                }
+                list.add(booleanOption("creative.enforce-survival","Wymuszaj Survival poza wynajmem",true));
+            }
+            case 6->{list.add(booleanOption("hud.sidebar","Scoreboard gracza",true));list.add(booleanOption("hud.tab","Nagłówek i stopka TAB",true));}
+            default->{}
+        }return list;
+    }
     private List<String> visiblePlayers(CommandSender sender) {
         return Bukkit.getOnlinePlayers().stream()
             .filter(p -> !(sender instanceof Player viewer) || viewer.canSee(p))

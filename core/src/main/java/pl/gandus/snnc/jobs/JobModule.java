@@ -429,7 +429,7 @@ public final class JobModule implements Listener {
         e.setCancelled(true);
         if(e.getClick()!=ClickType.LEFT&&e.getClick()!=ClickType.RIGHT)return;
         Session s=sessions.get(p.getUniqueId());long now=System.nanoTime();
-        if(s==null||s!=menu.session||s.puzzle!=menu.puzzle||now>=s.deadline||p.getGameMode()!=GameMode.ADVENTURE||!s.next().near(p,4.5))return;
+        if(s==null||s!=menu.session||s.puzzle!=menu.puzzle||now>=s.deadline||p.getGameMode()!=GameMode.SURVIVAL||!s.next().near(p,4.5))return;
         if(s.lastGuiClick!=0&&now-s.lastGuiClick<140_000_000L)return;
         int slot=e.getRawSlot();if(slot<0||slot>=menu.inv.getSize())return;
         int index=slot;
@@ -458,7 +458,7 @@ public final class JobModule implements Listener {
         cleanCargo(p);
         String before=p.getPersistentDataContainer().get(previousKey,PersistentDataType.STRING);
         if(before!=null){
-            try{if(p.getGameMode()==GameMode.ADVENTURE)p.setGameMode(GameMode.valueOf(before));}
+            try{if(p.getGameMode()==GameMode.ADVENTURE||p.getGameMode()==GameMode.SURVIVAL)p.setGameMode(GameMode.valueOf(before));}
             catch(IllegalArgumentException ex){p.setGameMode(GameMode.SURVIVAL);}
             p.getPersistentDataContainer().remove(previousKey);
         }
@@ -475,6 +475,7 @@ public final class JobModule implements Listener {
         if(p.getGameMode()==GameMode.SPECTATOR||p.isFlying()||!p.isOnGround()||p.isInsideVehicle())throw new IllegalArgumentException("Stań na ziemi poza pojazdem.");
         if(cooldown.containsKey(p.getUniqueId())&&now<cooldown.get(p.getUniqueId()))throw new IllegalArgumentException("Odczekaj 3 s między zadaniami.");
         Site s=site(start.site);
+        if(!enabled(s))throw new IllegalArgumentException("Ta praca jest wyłączona.");
         boolean needs=s.type==Type.DINO||s.type==Type.MINE||s.type==Type.CLEANER||s.type==Type.WAREHOUSE;
         int cargoSlot=needs?emptyHotbar(p):-1;
         if(needs&&cargoSlot<0)throw new IllegalArgumentException("Zwolnij przynajmniej jedno miejsce na pasku przedmiotów.");
@@ -494,7 +495,7 @@ public final class JobModule implements Listener {
         p.getPersistentDataContainer().set(previousKey,PersistentDataType.STRING,p.getGameMode().name());
         p.addScoreboardTag(WORK_TAG);
         try{
-            p.setGameMode(GameMode.ADVENTURE);if(p.getGameMode()!=GameMode.ADVENTURE)throw new IllegalStateException("Nie można ustawić Adventure.");
+            p.setGameMode(GameMode.SURVIVAL);if(p.getGameMode()!=GameMode.SURVIVAL)throw new IllegalStateException("Nie można ustawić Survival.");
             sessions.put(p.getUniqueId(),session);
             session.equipment=switch(s.type){case DINO->target.item;case MINE->Material.IRON_PICKAXE;case CLEANER->Material.BRUSH;default->null;};
             if(session.equipment!=null)giveCargo(p,session,cargoSlot);
@@ -556,8 +557,9 @@ public final class JobModule implements Listener {
         }finally{recover(p);}
     }
     private boolean active(Player p,Session s,long now){
+        if(!enabled(s.site)){finish(p,s,false,now,"Praca wyłączona.");return false;}
         if(now>=s.deadline){finish(p,s,false,now,"Czas minął.");return false;}
-        if(p.getGameMode()!=GameMode.ADVENTURE||!p.getWorld().getUID().equals(s.target.world)||p.isDead()){
+        if(p.getGameMode()!=GameMode.SURVIVAL||!p.getWorld().getUID().equals(s.target.world)||p.isDead()){
             finish(p,s,false,now,"Zadanie przerwane.");return false;
         }
         if(s.equipment!=null&&!hasCargo(p,s)){finish(p,s,false,now,"Brak towaru.");return false;}
@@ -632,12 +634,30 @@ public final class JobModule implements Listener {
         for(UUID id:new ArrayList<>(sessions.keySet())){
             Player p=Bukkit.getPlayer(id);Session s=sessions.get(id);
             if(s==null)continue;if(p==null){s.bar.removeAll();clearMarker(s);if(s.physical!=null)s.physical.clear();sessions.remove(id);continue;}
-            try{if(active(p,s,now)){if(p.getOpenInventory().getTopInventory().getHolder() instanceof JobMenu&&!s.next().near(p,4.5))p.closeInventory();update(p,s,now);}}catch(RuntimeException ex){plugin.getLogger().log(Level.WARNING,"Błąd odświeżenia pracy",ex);cancel(p,"Błąd zadania.");}
+            try{if(!enabled(s.site)){cancel(p,"Praca wyłączona.");continue;}if(active(p,s,now)){if(p.getOpenInventory().getTopInventory().getHolder() instanceof JobMenu&&!s.next().near(p,4.5))p.closeInventory();update(p,s,now);}}catch(RuntimeException ex){plugin.getLogger().log(Level.WARNING,"Błąd odświeżenia pracy",ex);cancel(p,"Błąd zadania.");}
         }
         cooldown.values().removeIf(end->end<=now);
         streaks.values().removeIf(s->now-s.last>120*SECOND);
     }
     private static Player player(CommandSender sender){if(sender instanceof Player p)return p;throw new IllegalArgumentException("Komenda wymaga gracza.");}
+    private boolean enabled(Site s){return plugin.getConfig().getBoolean("modules.jobs",true)&&plugin.getConfig().getBoolean("jobs.enabled."+s.id,true);}
+    public String activity(Player p){Session s=sessions.get(p.getUniqueId());return s==null?null:s.site.type.title;}
+    public void settingsChanged(){for(Player p:Bukkit.getOnlinePlayers()){Session s=sessions.get(p.getUniqueId());if(s!=null&&!enabled(s.site))cancel(p,"Praca wyłączona.");}}
+    public List<pl.gandus.snnc.admin.Option> adminOptions(){
+        List<pl.gandus.snnc.admin.Option> result=new ArrayList<>();
+        for(Site s:sites.values()){
+            String id=s.id;String key="jobs."+id+".";
+            result.add(((pl.gandus.snnc.core.CorePlugin)plugin).booleanOption("jobs.enabled."+id,s.type.title+" ("+id+")",true));
+            result.add(new pl.gandus.snnc.admin.Option(key+"seconds",id+" — czas (s)",5,600,()->site(id).pay.seconds(),v->editPay(id,0,v)));
+            result.add(new pl.gandus.snnc.admin.Option(key+"base",id+" — wypłata PLN",1,10000,()->site(id).pay.base(),v->editPay(id,1,v)));
+            result.add(new pl.gandus.snnc.admin.Option(key+"bonus",id+" — premia PLN/s",0,100,()->site(id).pay.bonus(),v->editPay(id,2,v)));
+        }return result;
+    }
+    private void editPay(String id,int field,int value){
+        Site s=site(id);Pay p=s.pay;Pay next=new Pay(field==0?value:p.seconds(),field==1?value:p.base(),field==2?value:p.bonus());
+        sites.put(id,new Site(s.id,s.type,next));try{save();}catch(RuntimeException e){sites.put(id,s);throw e;}
+        // Existing sessions keep the terms on which they started.
+    }
     private void requireIdle(String id){if(sessions.values().stream().anyMatch(s->s.site.id.equals(id)))throw new IllegalArgumentException("Poczekaj na zakończenie aktywnych zadań w tej pracy.");}
     public boolean command(CommandSender sender,String name,String[] a){
         try{
