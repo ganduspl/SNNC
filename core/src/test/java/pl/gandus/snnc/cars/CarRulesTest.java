@@ -1,7 +1,40 @@
 package pl.gandus.snnc.cars;
 import static pl.gandus.snnc.cars.CarRules.*;
 public class CarRulesTest {
-  public static void main(String[] args){
+  private static void driftTests() throws Exception {
+    DriftRun run=new DriftRun();
+    for(int i=0;i<30;i++)run.step(true,true,true,false,false,70,25,1);
+    if(run.ticks!=0)throw new AssertionError("no handbrake");
+    for(int i=0;i<20;i++)run.step(true,true,true,false,true,65,21,.9);
+    for(int i=0;i<8;i++)if(run.step(true,true,true,false,false,55,0,.7)!=null)throw new AssertionError("combo");
+    run.step(true,true,true,false,true,55,-24,.7);
+    for(int i=0;i<8;i++)run.step(true,true,true,false,false,55,0,.7);
+    var result=run.step(true,true,true,false,false,55,0,.7);
+    if(result==null||result.ticks()!=21||result.points()<=0||run.step(true,true,true,false,false,55,0,.7)!=null)throw new AssertionError("score");
+    for(int j=0;j<6;j++){
+      for(int i=0;i<22;i++)run.step(true,true,true,false,true,60,30,.8);
+      if(run.step(j!=0,j!=1,j!=2,j==3,true,j==4?5:60,30,j==5?0:.8)!=null||run.ticks!=0)throw new AssertionError("cancel");
+    }
+    if(DriftRun.level(499)!=1||DriftRun.level(500)!=2||DriftRun.next(500)!=2000||DriftRun.multiplier(200)!=2||
+       DriftRun.smoothing(50,true)!=0||DriftRun.damp(0,1)>=1)throw new AssertionError("progress");
+    var dir=java.nio.file.Files.createTempDirectory("drift");
+    var file=dir.resolve("drift.tsv");
+    try{
+      var scores=new DriftScores(file);
+      var id=java.util.UUID.randomUUID();
+      scores.add(id,"snnc",result);scores.add(id,"snnc",result);
+      scores.add(java.util.UUID.randomUUID(),"Bob",new DriftRun.Result(35,2000));
+      scores.save();scores=new DriftScores(file);
+      if(scores.get(id).ticks()!=42||scores.get(id).best()!=21||scores.get(id).runs()!=2||
+          !scores.top("czas").get(0).name().equals("snnc")||!scores.top("liczba").get(0).name().equals("snnc")||
+          !scores.top("rekord").get(0).name().equals("Bob")||!scores.top("punkty").get(0).name().equals("Bob")||
+          !scores.board("czas").contains("0:02.10"))throw new AssertionError("offline ranking");
+      java.nio.file.Files.writeString(file,"bad");
+      try{new DriftScores(file);throw new AssertionError("invalid file");}catch(java.io.IOException expected){}
+    }finally{java.nio.file.Files.deleteIfExists(file);java.nio.file.Files.deleteIfExists(dir);}
+    System.out.println("Drift tests OK");
+  }
+  public static void main(String[] args) throws Exception { driftTests();
     int checks=0;
     for(Model m:Model.values()){
       double base=accelerationFor(m,100);
