@@ -109,7 +109,7 @@ final class CasinoVisual {
         return spec.world.spawn(at,TextDisplay.class,d->{mark(d,spec.id,r,encode(spec));format(d,value,scale,Display.Billboard.CENTER);});
     }
     static String label(Game g,int slot){
-        if(slot>=20)return switch(slot){case 20->"§f−10";case 21->"§6+10";case 22->"§6+100";case 23->"§7RESET";case 24->"§a§lPOSTAW";default->"";};
+        if(slot>=20)return switch(slot){case 20->"§6STAWKA";case 21->"§6MIN";case 22->"§6MAX";case 23->"§7RESET";case 24->"§a§lPOSTAW";default->"";};
         if(g==Game.MINES&&slot<15&&slot%5>=1&&slot%5<=3)return "§f?";
         if(g==Game.SLOTS&&slot>=6&&slot<=8)return "§6◆";
         if(g==Game.DICE&&(slot==6||slot==8))return "§f?";

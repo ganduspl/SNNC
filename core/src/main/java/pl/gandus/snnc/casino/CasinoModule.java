@@ -7,7 +7,8 @@ import org.bukkit.event.*;
 import org.bukkit.event.player.*;
 import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.event.world.EntitiesUnloadEvent;
-import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.*;
+import org.bukkit.event.inventory.*;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 import java.security.SecureRandom;
@@ -27,11 +28,80 @@ public final class CasinoModule implements Listener {
     private final Map<UUID,Long> roundCooldown=new HashMap<>();
     private final Set<UUID> dirtyTables=new HashSet<>();
     private final BukkitTask ticker;private boolean ranksDirty;
+    private static final String[] FIELDS={"Czerwone","Czarne","Zero","Numer","Odd • nieparzyste","Even • parzyste","1–12","13–24","25–36","Kolumna 1","Kolumna 2","Kolumna 3","1–18","19–36"};
+    private record Line(int choice,int number,int amount){
+        String title(){return choice==3?"Numer "+number:choice==14?"Rząd "+(number*3+1)+"–"+(number*3+3):FIELDS[choice];}
+    }
+    private static final int[] STEP={-1000,-100,-10,0,10,100,1000};
+    private static class Chips implements InventoryHolder{
+        boolean locked;final Table t;final Selection s;final Inventory inv;
+        Chips(Table table,Selection selection){t=table;s=selection;inv=Bukkit.createInventory(this,54,"§8◆ "+t.spec.game().title+" • Stawka");}
+        public Inventory getInventory(){return inv;}
+        void put(int slot,Material mat,String title,String... lines){
+            ItemStack item=new ItemStack(mat);var meta=item.getItemMeta();meta.setDisplayName(title);
+            meta.setLore(Arrays.asList(lines));item.setItemMeta(meta);inv.setItem(slot,item);
+        }
+        void draw(){
+            for(int i=0;i<54;i++)put(i,Material.BLACK_STAINED_GLASS_PANE," ");
+            for(int i=0;i<7;i++){
+                int delta=STEP[i];
+                if(delta==0)put(4,Material.GOLD_INGOT,"§6§l"+s.stake+" PLN","§7Kliknij, aby ustawić 10");
+                else put(i+1,delta<0?Material.RED_DYE:Material.LIME_DYE,(delta<0?"§c":"§a+")+delta+" PLN");
+            }
+            if(t.spec.game()==Game.ROULETTE){
+                for(int i=0;i<14;i++)put(10+i/7*9+i%7,Material.ORANGE_DYE,"§6"+(i==3?"Numer "+s.number:FIELDS[i]),"§7Kliknij, aby dodać "+s.stake+" PLN");
+                for(int i=0;i<12;i++)put(27+i,Material.PAPER,"§f"+new Line(14,i,0).title(),"§7Dodaj • wypłata ×12");
+                put(40,Material.HOPPER,"§eDodaj wybór ze stołu",choice(Game.ROULETTE,s));
+                put(42,Material.ARROW,"§cCofnij ostatni zakład");
+                put(45,Material.BARRIER,"§cWyczyść kupon");
+                List<String> info=new ArrayList<>();for(Line l:s.lines)info.add("§f"+l.title()+" §6"+l.amount+" PLN");
+                if(info.isEmpty())info.add("§7Pusty kupon • zagra wybór ze stołu");
+                put(49,Material.WRITABLE_BOOK,"§6Kupon • "+s.total()+" PLN",info.toArray(String[]::new));
+            }
+            put(47,Material.OAK_DOOR,"§7Wróć do stołu");
+            put(51,Material.EMERALD,"§a§lPOSTAW • "+s.total()+" PLN");
+        }
+    }
+    private void chips(Player p,Table t,Selection s){Chips m=new Chips(t,s);m.draw();p.openInventory(m.inv);}
+    @EventHandler public void chipsDrag(InventoryDragEvent e){if(e.getView().getTopInventory().getHolder() instanceof Chips)e.setCancelled(true);}
+    @EventHandler public void chipsClick(InventoryClickEvent e){
+        if(!(e.getView().getTopInventory().getHolder() instanceof Chips m))return;
+        e.setCancelled(true);int n=e.getRawSlot();
+        if(!(e.getWhoClicked() instanceof Player p)||n<0||n>=54||e.getClick()!=ClickType.LEFT)return;
+        Table t=m.t;Selection s=m.s;
+        try{
+            if(tables.get(t.spec.id())!=t||selections.get(p.getUniqueId())!=s||!p.hasPermission(USE)||!enabled(t.spec.game())||
+               t.status==null||!t.status.isValid()||p.getWorld()!=t.status.getWorld()||p.getLocation().distanceSquared(t.status.getLocation())>64)
+                throw new IllegalArgumentException("Podejdź do aktywnego stołu i otwórz panel ponownie.");
+            if(m.locked)return;
+            if(n==47||n==51){
+                if(n==51){if(p.isDead()||p.getGameMode()==GameMode.SPECTATOR)throw new IllegalArgumentException("Nie można teraz obstawiać.");bet(p,t,s);}
+                m.locked=true;
+                Bukkit.getScheduler().runTask(plugin,()->{if(p.getOpenInventory().getTopInventory().getHolder()==m)p.closeInventory();});return;
+            }
+            if(n>=1&&n<=7)s.stake=n==4?10:CasinoMath.stake(s.stake,STEP[n-1]);
+            else if(t.spec.game()==Game.ROULETTE){
+                if(n==42&&!s.lines.isEmpty())s.lines.remove(s.lines.size()-1);
+                else if(n==45)s.lines.clear();
+                else if(n==40)s.add(s.choice,s.number);
+                else if(n>=27&&n<=38)s.add(14,n-27);
+                else if(n>=10&&n<=16||n>=19&&n<=25)s.add(n<=16?n-10:n-12,s.number);
+                else return;
+            }
+            m.draw();state(p,t,s);
+        }catch(RuntimeException ex){error(p,ex);}
+    }
     private static class Selection{
+        final List<Line> lines=new ArrayList<>();
+        int total(){return lines.isEmpty()?stake:lines.stream().mapToInt(Line::amount).sum();}
+        void add(int c,int n){
+            if(lines.size()>=16||!lines.isEmpty()&&total()+stake>10000)throw new IllegalArgumentException("Limit 16 pozycji i 10 000 PLN na kupon.");
+            lines.add(new Line(c,n,stake));
+        }
         UUID table;int stake=10,choice=0,number=0;
         Selection(UUID table){this.table=table;}
     }
-    private record Bet(UUID player,String name,int stake,int choice,int number){}
+    private record Bet(UUID player,String name,int stake,int choice,int number,List<Line> lines){}
     private static class Round{
         final LinkedHashMap<UUID,Bet> bets=new LinkedHashMap<>();
         int betTicks=120;
@@ -59,7 +129,7 @@ public final class CasinoModule implements Listener {
         ticker=Bukkit.getScheduler().runTaskTimer(plugin,this::tick,2,2);
     }
     private static String ready(Game game){String hint=switch(game){
-            case ROULETTE->"Wybierz kolor lub numer";
+            case ROULETTE->"STAWKA • kupon i rzędy";
             case BLACKJACK->"Zbliż się do 21 bez przekroczenia";
             case MINES->"Odkrywaj pola i odbierz wygraną";
             case CRASH->"Odbierz przed końcem lotu";
@@ -79,7 +149,7 @@ public final class CasinoModule implements Listener {
     private void state(Player p,Table t,Selection s){
         if(!CasinoEffects.quiet(p))p.playSound(p.getLocation(),Sound.UI_BUTTON_CLICK,.22f,1.35f);
         int balance=wallet.balance(p.getName());
-        bar(p,"§6◆ §f"+t.spec.game().title+"  §8│  "+choice(t.spec.game(),s)+"  §8│  §7Stawka "+(balance<s.stake?"§c":"§6")+s.stake+" PLN  §8│  §7Saldo §f"+balance+" PLN");
+        bar(p,"§6◆ §f"+t.spec.game().title+"  §8│  "+choice(t.spec.game(),s)+"  §8│  §7Stawka "+(balance<s.stake?"§c":"§6")+s.stake+" PLN"+(s.lines.isEmpty()?"":" §eKupon "+s.total())+"  §8│  §7Saldo §f"+balance+" PLN");
     }
     private Selection selected(Player p,Table t){
         Selection s=selections.get(p.getUniqueId());
@@ -99,6 +169,8 @@ public final class CasinoModule implements Listener {
         if(!t.spec.equals(spec))return;
         t.entities.put(e.getUniqueId(),e);
         String r=data.role();
+        if(e instanceof TextDisplay label&&Set.of("label20","label21","label22").contains(r))
+            CasinoVisual.text(label,CasinoVisual.label(spec.game(),Integer.parseInt(r.substring(5))));
         if(spec.studio()){
             if(t.model==null)t.model=new CasinoModel(visual,spec);
             t.model.bind(r,e);
@@ -214,7 +286,7 @@ public final class CasinoModule implements Listener {
         if(!enabled(t.spec.game()))throw new IllegalArgumentException("Ta gra jest wyłączona.");
         Game game=t.spec.game();Selection s=selected(p,t);
         if(slot>=20){
-            switch(slot){case 20->s.stake=CasinoMath.stake(s.stake,-10);case 21->s.stake=CasinoMath.stake(s.stake,10);case 22->s.stake=CasinoMath.stake(s.stake,100);case 23->s.stake=10;case 24->{bet(p,t,s);return;}default->{}}
+            switch(slot){case 20->{chips(p,t,s);return;}case 21->s.stake=10;case 22->s.stake=10000;case 23->{s.stake=10;s.lines.clear();}case 24->{bet(p,t,s);return;}default->{}}
             state(p,t,s);return;
         }
         if(game==Game.ROULETTE){
@@ -269,16 +341,18 @@ public final class CasinoModule implements Listener {
                 case CRASH->fresh.crash=CasinoMath.crashTarget(rng.nextDouble());
             }
         }
-        wallet.reserve(p.getName(),s.stake);
+        int total=s.total();
+        List<Line> ticket=s.lines.isEmpty()?List.of(new Line(s.choice,s.number,s.stake)):List.copyOf(s.lines);
+        wallet.reserve(p.getName(),total);
         if(current==null)fx(t,CasinoModel::reset);
-        Bet placed=new Bet(p.getUniqueId(),p.getName(),s.stake,s.choice,s.number);
+        Bet placed=new Bet(p.getUniqueId(),p.getName(),total,s.choice,s.number,ticket);s.lines.clear();
         fresh.bets.put(p.getUniqueId(),placed);
         t.round=fresh;
         sound(t,Sound.BLOCK_CHAIN_PLACE,.28f,1.56f);
         if(g==Game.BLACKJACK)sound(t,Sound.ITEM_BOOK_PAGE_TURN,.42f,1.14f);
         if(g==Game.SLOTS)sound(t,Sound.BLOCK_PISTON_EXTEND,.22f,1.46f);
         if(current==null){t.idle=0;for(int i=0;i<25;i++){tile(t,i,CasinoVisual.material(g,i));String text=CasinoVisual.label(g,i);if(!text.isEmpty())label(t,i,text);}}
-        msg(p,"§aZakład przyjęty: §f"+s.stake+" PLN §8| "+choice(g,s));if(!CasinoEffects.quiet(p))p.playSound(p.getLocation(),Sound.BLOCK_NOTE_BLOCK_PLING,.45f,1.3f);
+        msg(p,"§aZakład przyjęty: §f"+total+" PLN §8| "+(g==Game.ROULETTE?ticket.stream().map(Line::title).toList().toString():choice(g,s)));if(!CasinoEffects.quiet(p))p.playSound(p.getLocation(),Sound.BLOCK_NOTE_BLOCK_PLING,.45f,1.3f);
         if(g==Game.ROULETTE)status(t,"§6§lRuletka\n§7Zakłady: §f"+fresh.bets.size()+" §8| §6"+Math.max(1,(fresh.betTicks-fresh.elapsed+19)/20)+" s");
         else if(g==Game.BLACKJACK){showBlackjack(t,false);if(CasinoMath.hand(fresh.hand)==21||CasinoMath.hand(fresh.dealer)==21)finishBlackjack(t);}
         else if(g==Game.MINES)status(t,"§6§lMines\n§f"+placed.name+"\n§7Odkryj bezpieczne pole. 2 miny.");
@@ -357,7 +431,7 @@ public final class CasinoModule implements Listener {
         sound(t,Sound.BLOCK_NOTE_BLOCK_BELL,.35f,1.22f);
         sound(t,Sound.BLOCK_STONE_BUTTON_CLICK_OFF,.33f,.9f);int n=CasinoMath.WHEEL[r.result];
         for(Bet b:new ArrayList<>(r.bets.values())){
-            int payout=CasinoMath.roulette(b.stake,b.choice,b.number,n);
+            int payout=b.lines.stream().mapToInt(x->CasinoMath.roulette(x.amount,x.choice,x.number,n)).sum();
             wallet.settle(b.name,b.stake,payout,Game.ROULETTE);r.bets.remove(b.player);notify(b,Game.ROULETTE,payout);
         }
         t.round=null;cooldown(t);ranksDirty=true;status(t,"§6§lRuletka\n"+(n==0?"§a":CasinoMath.red(n)?"§c":"§f")+"§l"+n+" "+CasinoMath.color(n));

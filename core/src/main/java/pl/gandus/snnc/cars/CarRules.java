@@ -18,6 +18,7 @@ final class CarRules {
         Model(String title,int price,int speed,int tank,double acceleration,double width,double length,double height,int style){this.title=title;this.price=price;this.speed=(int)Math.round(speed*1.10);this.tank=tank;this.acceleration=acceleration;this.width=width;this.length=length;this.height=height;this.style=style;}
         String key(){return name().toLowerCase(java.util.Locale.ROOT);}
     }
+    static int capacity(Model m){return switch(m){case SUV,SEDAN,VAN,HATCH,LUXURY,PICKUP->4;default->2;};}
     static double clamp(double n,double lo,double hi){if(!Double.isFinite(n))throw new IllegalArgumentException("Invalid value");return Math.max(lo,Math.min(hi,n));}
     static double fuel(double liters,double distance,int consumption){return Math.max(0,liters-Math.max(0,distance)*consumption/1000d);}
     static int cost(double missing,int perUnit){return (int)Math.ceil(Math.max(0,missing)*perUnit-1e-8);}

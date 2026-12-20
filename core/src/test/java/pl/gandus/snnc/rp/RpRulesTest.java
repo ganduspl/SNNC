@@ -17,7 +17,12 @@ public class RpRulesTest {
         check(fine(-100)==0);check(fine(Integer.MAX_VALUE)==80);
         check(stationLimit(Kind.PLANTER)==3);check(stationLimit(Kind.ROLLER)==1);check(stationLimit(Kind.REACTOR)==1);check(stationLimit(Kind.FINISHER)==1);
         check(!belongs(Job.LAB,Kind.PLANTER));check(!belongs(Job.GROW,Kind.FINISHER));check(!belongs(Job.GROW,Kind.CATALYST));check(!belongs(Job.LAB,Kind.WATER));
-        check(duration(Kind.REACTOR)+duration(Kind.FINISHER)==seconds(Job.LAB));check(duration(Kind.PLANTER)==seconds(Job.GROW));
+        for(Job j:Job.values()){
+            check(new java.util.HashSet<>(route(j)).size()==4);check(seconds(j)>=100);
+            for(int i=0;i<4;i++){Kind k=route(j).get(i);check(kit(k)&&belongs(j,k));check(partial(stage(j,i))==(i<3));}
+            check(stage(j,3)==product(j));
+        }
+        check(sale(Kind.CRYSTAL)==1600);
         check(sale(Kind.HERB)>cost(Kind.SEED)+cost(Kind.SOIL)+cost(Kind.WATER));check(sale(Kind.JOINT)>sale(Kind.HERB));check(sale(Kind.CRYSTAL)>cost(Kind.CELL)+cost(Kind.CATALYST));
         for(Kind k:Kind.values()){
             if(kit(k)||supply(k)||shop(k))check(cost(k)>0);

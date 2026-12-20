@@ -36,6 +36,7 @@ public class CarRulesTest {
   }
   public static void main(String[] args) throws Exception { driftTests();
     int checks=0;
+    if(capacity(Model.SUPER)!=2||capacity(Model.SUV)!=4||capacity(Model.SEDAN)!=4)throw new AssertionError("seats");
     for(Model m:Model.values()){
       double base=accelerationFor(m,100);
       if(Math.abs(base-m.acceleration*1.10)>1e-8||Math.abs(accelerationFor(m,115)-base*1.15)>1e-8

@@ -14,6 +14,18 @@ final class CasinoMath {
     static boolean red(int n){return RED.contains(n);}
     static String color(int n){return n==0?"Zielone":red(n)?"Czerwone":"Czarne";}
     static int roulette(int stake,int choice,int number,int result){
+        if(choice>=4){
+            if(result<1||result>36)return 0;
+            boolean ok=switch(choice){
+                case 4->result%2==1;case 5->result%2==0;
+                case 6,7,8->(result-1)/12==choice-6;
+                case 9,10,11->(result-1)%3==choice-9;
+                case 12->result<=18;case 13->result>=19;
+                case 14->(result-1)/3==number;
+                default->false;
+            };
+            return ok?stake*(choice==14?12:choice>=6&&choice<=11?3:2):0;
+        }
         boolean win=switch(choice){case 0->red(result);case 1->result!=0&&!red(result);case 2->result==0;case 3->result==number;default->false;};
         return win?stake*(choice>=2?36:2):0;
     }

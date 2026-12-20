@@ -54,6 +54,7 @@ public final class FuelStationModule implements Listener {
         Bukkit.getPluginManager().registerEvents(this,core);
         ticker=Bukkit.getScheduler().runTaskTimer(core,this::tick,5,5);
     }
+    private int fillDefault(){int old=core.getConfig().getInt("fuel.litre-ticks",20);return old==20?8:Math.max(3,Math.min(100,old));}
     private int cfg(String k,int d,int min,int max){return Math.max(min,Math.min(max,core.getConfig().getInt("fuel."+k,d)));}
     private boolean enabled(){return core.getConfig().getBoolean("fuel.enabled",true)&&core.getConfig().getBoolean("modules.cars",true);}
     private int price(Grade g){return cfg("prices."+g.key(),g==Grade.PB95?Math.max(1,Math.min(10000,core.getConfig().getInt("cars.fuel-price",8))):g.price,1,10000);}
@@ -180,7 +181,7 @@ public final class FuelStationModule implements Listener {
             var text=TEXT.deserialize(boardText(e));if(!text.equals(d.text()))d.text(text);
         }
     }
-    private boolean canUse(Player p){return p.hasPermission(USE)&&!p.isDead()&&!p.isInsideVehicle()&&p.getGameMode()!=GameMode.SPECTATOR&&!p.getScoreboardTags().contains("snnc_job_active")&&core.jailSeconds(p)==0;}
+    private boolean canUse(Player p){return p.hasPermission(USE)&&!p.isDead()&&!p.isInsideVehicle()&&p.getGameMode()!=GameMode.SPECTATOR&&core.jailSeconds(p)==0;}
     private boolean near(Player p,Point point,double range){Location l=point.center();return l!=null&&l.getWorld()==p.getWorld()&&l.distanceSquared(p.getLocation())<=range*range;}
     private boolean validPump(Player p,Point point,Endpoint ep){
         if(!enabled()||ep==null||ep.type!=Type.PUMP||!canUse(p)||!near(p,point,4.5)||!p.getInventory().getItemInMainHand().getType().isAir())return false;
@@ -243,7 +244,7 @@ public final class FuelStationModule implements Listener {
                 if(!validPump(p,ses.point,ep)||clock-ses.pulse>10&&!p.isSneaking()){sessions.remove(id);var bill=cars.fuelBill(id);if(bill!=null&&!bill.caught())msg(p,"§eTankowanie przerwane. Kasa: "+bill.amount()+" PLN.");continue;}
                 // Sneak is a reliable hold alternative for clients that do not repeat block-use packets.
                 if(p.isSneaking())ses.pulse=clock;
-                if(clock-lastLiter.getOrDefault(id,-100L)<cfg("litre-ticks",20,5,100))continue;
+                if(clock-lastLiter.getOrDefault(id,-100L)<cfg("fill-ticks",fillDefault(),3,100))continue;
                 CarModule.FuelVehicle v=cars.fuelVehicle(p);
                 if(v==null||!stations.get(ep.station).contains(v.location()))throw new IllegalArgumentException("Auto musi stać w strefie stacji.");
                 CarModule.FuelResult result=cars.dispense(p,ep.station,ses.point.center(),ep.grade,price(ep.grade),cfg("pump-distance",5,3,10));
@@ -264,7 +265,7 @@ public final class FuelStationModule implements Listener {
     public List<Option> adminOptions(){
         List<Option> out=new ArrayList<>();out.add(core.booleanOption("fuel.enabled","Stacje — tankowanie",true));
         for(Grade g:Grade.values())out.add(core.numberOption("fuel.prices."+g.key(),g.label+" PLN/L",price(g),1,10000));
-        out.add(core.numberOption("fuel.detection","Wykrycie odjazdu (%)",50,0,100));out.add(core.numberOption("fuel.fine","Mandat dodatkowy PLN",250,0,1000000));out.add(core.booleanOption("fuel.jail-enabled","Areszt za odjazd",true));out.add(core.numberOption("fuel.jail-seconds","Areszt za paliwo (s)",120,5,3600));out.add(core.numberOption("fuel.pump-distance","Zasięg pompy (bloki)",5,3,10));out.add(core.numberOption("fuel.litre-ticks","Ticki na litr (20 = 1 s)",20,5,100));return out;
+        out.add(core.numberOption("fuel.detection","Wykrycie odjazdu (%)",50,0,100));out.add(core.numberOption("fuel.fine","Mandat dodatkowy PLN",250,0,1000000));out.add(core.booleanOption("fuel.jail-enabled","Areszt za odjazd",true));out.add(core.numberOption("fuel.jail-seconds","Areszt za paliwo (s)",120,5,3600));out.add(core.numberOption("fuel.pump-distance","Zasięg pompy (bloki)",5,3,10));out.add(core.numberOption("fuel.fill-ticks","Ticki na litr (20 = 1 s)",fillDefault(),3,100));return out;
     }
     public boolean status(CommandSender sender){
         if(!(sender instanceof Player p)){msg(sender,"§cKomenda wymaga gracza.");return true;}

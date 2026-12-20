@@ -54,7 +54,9 @@ public final class RpModule implements Listener {
     private final Random rng=new Random();
     private final BukkitTask ticker;
     private Anchor zone,dealer,jail,exit;private int radius=32;
-    private final List<Entity> dealerParts=new ArrayList<>();private Interaction dealerHit;
+    private final Map<String,Anchor> extra=new LinkedHashMap<>();
+    private final Map<Anchor,List<Entity>> rendered=new HashMap<>();
+    private boolean nearDealer(Location l){return dealer!=null&&dealer.near(l,20)||extra.values().stream().anyMatch(a->a.near(l,20));}
     private record Token(UUID owner,Kind kind,int remaining){}
     private record Anchor(UUID world,double x,double y,double z){
         static Anchor of(Location l){return new Anchor(l.getWorld().getUID(),l.getX(),l.getY(),l.getZ());}
@@ -63,7 +65,7 @@ public final class RpModule implements Listener {
     }
     private static final class Station {
         final Kind kind;final Anchor anchor;final List<Entity> parts=new ArrayList<>();Interaction hit;TextDisplay status;ItemDisplay plant;BlockDisplay core,soil;
-        long readyAt; int runSeconds; boolean running;int prep;
+        long version,protectedUntil=System.currentTimeMillis()+60000;int hp=2;long readyAt; int runSeconds; boolean running;int prep;
         Station(Kind k,Location l){kind=k;anchor=Anchor.of(l);}
         void clear(){parts.forEach(Entity::remove);parts.clear();hit=null;status=null;plant=null;core=null;soil=null;}
     }
@@ -71,7 +73,7 @@ public final class RpModule implements Listener {
         final Job job;final List<Station> stations=new ArrayList<>();
         final Map<Kind,Integer> stock=new EnumMap<>(Kind.class);
         final Map<UUID,Kind> kits=new HashMap<>();final BossBar bar;
-        int completed;
+        
         int count(Kind kind){return (int)stations.stream().filter(s->s.kind==kind).count()+(int)kits.values().stream().filter(k->k==kind).count();}
         int stock(Kind kind){return stock.getOrDefault(kind,0);}
         void take(Kind... kinds){for(Kind k:kinds)if(stock(k)<1)throw new IllegalArgumentException("Brak: "+name(k)+". Kup w /ep.");for(Kind k:kinds)stock.put(k,stock(k)-1);}
@@ -99,7 +101,9 @@ public final class RpModule implements Listener {
         if(!file.exists())return;
         try{
             YamlConfiguration y=new YamlConfiguration();y.load(file);
-            zone=readAnchor(y,"zone");dealer=readAnchor(y,"dealer");jail=readAnchor(y,"jail");exit=readAnchor(y,"exit");radius=Math.max(8,Math.min(128,y.getInt("radius",32)));
+            var entries=y.getConfigurationSection("dealers");
+            if(entries!=null)for(String key:entries.getKeys(false))extra.put(key,Objects.requireNonNull(readAnchor(y,"dealers."+key)));
+            zone=readAnchor(y,"zone");dealer=readAnchor(y,"dealer");jail=readAnchor(y,"jail");exit=readAnchor(y,"exit");radius=Math.max(8,Math.min(1024,y.getInt("radius",32)));
             var sec=y.getConfigurationSection("tokens");
             if(sec!=null)for(String id:sec.getKeys(false)){
                 String k="tokens."+id+".";Kind kind=Kind.valueOf(y.getString(k+"kind"));
@@ -114,7 +118,7 @@ public final class RpModule implements Listener {
         }catch(Exception e){throw new IllegalStateException("Nie wczytano underworld.yml; plik pozostawiono.",e);}
     }
     private void save(){
-        YamlConfiguration y=new YamlConfiguration();writeAnchor(y,"zone",zone);writeAnchor(y,"dealer",dealer);writeAnchor(y,"jail",jail);writeAnchor(y,"exit",exit);y.set("radius",radius);y.set("item-uses-version",2);
+        YamlConfiguration y=new YamlConfiguration();extra.forEach((key,value)->writeAnchor(y,"dealers."+key,value));writeAnchor(y,"zone",zone);writeAnchor(y,"dealer",dealer);writeAnchor(y,"jail",jail);writeAnchor(y,"exit",exit);y.set("radius",radius);y.set("item-uses-version",2);
         tokens.forEach((id,t)->{y.set("tokens."+id+".owner",t.owner.toString());y.set("tokens."+id+".kind",t.kind.name());y.set("tokens."+id+".remaining",t.remaining);});
         ground.forEach((id,entity)->{if(tokens.containsKey(id))y.set("ground."+id,entity.toString());});
         Path tmp=file.toPath().resolveSibling("underworld.yml.tmp");
@@ -153,6 +157,8 @@ public final class RpModule implements Listener {
         p.getPersistentDataContainer().remove(jailKey);restore(p);tp(p,exit);tell(p,"§aAreszt zakończony.");
     }
     private static Material material(Kind k){return switch(k){
+        case SCAN->Material.OBSERVER;case PRESS->Material.PISTON;case BEAM->Material.BEACON;case SEAL->Material.SMITHING_TABLE;
+        case CODE->Material.PRISMARINE_SHARD;case SHEET->Material.PAPER;case ARTWORK->Material.PAINTING;case RELICBOX->Material.NAUTILUS_SHELL;
         case POWER->Material.REDSTONE_BLOCK;case REACTOR->Material.IRON_BLOCK;case PLANTER->Material.FLOWER_POT;
         case CRYSTAL->Material.AMETHYST_SHARD;case HERB->Material.FERN;
         case VAPE,VAPE_RED->Material.CARROT_ON_A_STICK;case VAPE_BLUE,BLINKER,BLINKER_BOROWKA->Material.WARPED_FUNGUS_ON_A_STICK;
@@ -161,12 +167,14 @@ public final class RpModule implements Listener {
         case SEED->Material.WHEAT_SEEDS;case WATER->Material.WATER_BUCKET;case CELL->Material.PRISMARINE_CRYSTALS;
         case CATALYST->Material.ECHO_SHARD;case BATCH->Material.ENDER_PEARL;case JOINT->Material.BAMBOO;case CIGARETTE->Material.STICK;};}
     private static String name(Kind k){return switch(k){
+        case SCAN->"Skaner";case PRESS->"Prasa";case BEAM->"Moduł impulsowy";case SEAL->"Pakowarka";
+        case CODE->"Pakiet II";case SHEET->"Pakiet III";case ARTWORK->"Falsyfikat obrazu";case RELICBOX->"Kontrabanda • relikt";
         case POWER->"Moduł zasilania";case REACTOR->"Reaktor";case PLANTER->"Donica";case FINISHER->"Przetwornik";
-        case BATCH->"Zamknięty wsad";case CRYSTAL->"Meta";case HERB->"Krzak marihuany";case ROLLER->"Maszynka do jointów";case JOINT->"Joint";
+        case BATCH->"Pakiet I";case CRYSTAL->"Meta";case HERB->"Krzak marihuany";case ROLLER->"Maszynka do jointów";case JOINT->"Joint";
         case SOIL->"Ziemia";case SEED->"Nasiona";case WATER->"Woda";case CELL->"Wkład A";case CATALYST->"Wkład B";
         case VAPE->"E-papieros Classic";case VAPE_RED->"E-papieros Red";case VAPE_BLUE->"E-papieros Blue";
         case BLINKER->"Blinker";case BLINKER_BOROWKA->"Blinker Mistyczna Borówka";case CIGARETTE->"Papieros";case MIST,SPARK->"Stary liquid";};}
-    private static String jobName(Job j){return j==Job.GROW?"Sprzedawca marihuany":"Producent mety";}
+    private static String jobName(Job j){return switch(j){case GROW->"Sprzedawca marihuany";case LAB->"Producent mety";case ART->"Fałszerz obrazów";case RELIC->"Przemytnik reliktów";};}
     private ItemStack item(Kind k,UUID id,NamespacedKey key){
         ItemStack item=new ItemStack(material(k));ItemMeta meta=item.getItemMeta();
         meta.setDisplayName((k==Kind.HERB||k==Kind.JOINT?"§a":"§d")+name(k));
@@ -174,7 +182,7 @@ public final class RpModule implements Listener {
         if(device(k)&&t!=null){
             meta.setLore(List.of("§7Przytrzymaj PPM — puść, aby zakończyć","§bPozostało: §f"+t.remaining+" / "+maxUses(k),"§8Identyfikator serwerowy"));
             if(meta instanceof Damageable d&&item.getType().getMaxDurability()>0)d.setDamage(durabilityDamage(item.getType().getMaxDurability(),t.remaining,maxUses(k)));
-        }else meta.setLore(List.of(k==Kind.BATCH?"§7PPM na przetwornik":kit(k)?"§7PPM na podłogę — rozstaw":k==Kind.HERB?"§7Sprzedaj lub przetwórz w maszynce":k==Kind.CRYSTAL?"§7Tylko sprzedaż u dealera":k==Kind.CIGARETTE?"§7PPM — jednorazowe użycie":k==Kind.MIST||k==Kind.SPARK?"§7Oddaj dealerowi":"§7PPM — użyj lub sprzedaj u dealera","§8Identyfikator serwerowy"));
+        }else meta.setLore(List.of(partial(k)?"§7PPM na kolejny moduł z /ep":kit(k)?"§7PPM na podłogę — rozstaw":k==Kind.HERB?"§7Sprzedaj lub przetwórz w maszynce":contraband(k)&&!device(k)?"§7Tylko sprzedaż u dealera":k==Kind.CIGARETTE?"§7PPM — jednorazowe użycie":k==Kind.MIST||k==Kind.SPARK?"§7Oddaj dealerowi":"§7PPM — użyj lub sprzedaj u dealera","§8Identyfikator serwerowy"));
         if(k==Kind.BLINKER_BOROWKA){List<String> lore=new ArrayList<>(meta.getLore());lore.add("§cKlątwa: śmierć postaci po 30 s");meta.setLore(lore);}
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);meta.getPersistentDataContainer().set(key,PersistentDataType.STRING,id.toString());item.setItemMeta(meta);return item;
     }
@@ -229,7 +237,7 @@ public final class RpModule implements Listener {
         requireEnabled();if(!jobEnabled(job))throw new IllegalArgumentException("Ta praca jest wyłączona.");
         if(jailed(p)||factories.containsKey(p.getUniqueId())||p.getScoreboardTags().contains("snnc_job_active"))throw new IllegalArgumentException("Zakończ poprzednią pracę lub areszt.");
         for(String key:List.of("dino_praca","dino_tryb")){var o=Objects.requireNonNull(Bukkit.getScoreboardManager()).getMainScoreboard().getObjective(key);if(o!=null&&o.getScore(p.getName()).getScore()>0)throw new IllegalArgumentException("Zakończ poprzednią pracę.");}
-        if(zone==null||dealer==null||jailEnabled()&&(jail==null||exit==null||jail.location()==null||exit.location()==null))throw new IllegalArgumentException("Administrator musi skonfigurować strefę, dealera, areszt i wyjście.");
+        if(zone==null||(dealer==null&&extra.isEmpty())||jailEnabled()&&(jail==null||exit==null||jail.location()==null||exit.location()==null))throw new IllegalArgumentException("Administrator musi skonfigurować strefę, dealera, areszt i wyjście.");
         if(!zone.near(p.getLocation(),radius)||p.isFlying()||p.getGameMode()==GameMode.SPECTATOR)throw new IllegalArgumentException("Stań w strefie podziemia na ziemi.");
         if(factories.size()>=32)throw new IllegalArgumentException("Limit 32 fabryk.");
         Factory f=new Factory(job);try{setMode(p);factories.put(p.getUniqueId(),f);f.bar.addPlayer(p);}
@@ -249,7 +257,14 @@ public final class RpModule implements Listener {
         Location l=s.anchor.location();if(!loaded(l))return;
         try{
             part(s,l,Material.POLISHED_DEEPSLATE,-.46f,0,-.46f,.92f,.12f,.92f);
-            if(s.kind==Kind.PLANTER){
+            if(Set.of(Kind.BEAM,Kind.SEAL,Kind.PRESS,Kind.SCAN).contains(s.kind)){
+                Material trim=s.kind==Kind.SCAN?Material.CYAN_CONCRETE:s.kind==Kind.SEAL?Material.ORANGE_CONCRETE:s.kind==Kind.BEAM?Material.PURPLE_CONCRETE:Material.YELLOW_CONCRETE;
+                part(s,l,Material.DEEPSLATE_TILES,-.405f,.12f,-.37f,.81f,.25f,.74f);
+                for(float x:new float[]{-.38f,.30f})part(s,l,Material.IRON_BLOCK,x,.37f,-.28f,.08f,.63f,.56f);
+                part(s,l,trim,-.42f,1,-.38f,.84f,.09f,.76f);
+                part(s,l,material(s.kind),-.21f,.37f,-.22f,.42f,.34f,.44f);
+                s.core=part(s,l,trim,-.29f,.78f,-.31f,.58f,.08f,.62f);
+            }else if(s.kind==Kind.PLANTER){
                 part(s,l,Material.TERRACOTTA,-.36f,.12f,-.36f,.72f,.28f,.72f);
                 part(s,l,Material.TERRACOTTA,-.44f,.38f,-.44f,.88f,.12f,.88f);
                 s.soil=part(s,l,Material.POLISHED_GRANITE,-.33f,.49f,-.33f,.66f,.035f,.66f);
@@ -284,11 +299,12 @@ public final class RpModule implements Listener {
     }
     private void place(Player p,ItemStack held,PlayerInteractEvent e,UUID token){
         Factory f=factories.get(p.getUniqueId());Kind k=f==null?null:f.kits.get(token);
-        if(k==Kind.BATCH)throw new IllegalArgumentException("Kliknij przetwornik z zamkniętym wsadem.");
+        if(partial(k))throw new IllegalArgumentException("Przenieś do kolejnego modułu.");
         if(k==null||held.getAmount()!=1||held.getType()!=material(k))throw new IllegalArgumentException("Nieważny zestaw.");
         if(e.getClickedBlock()==null||e.getBlockFace()!=BlockFace.UP)throw new IllegalArgumentException("Kliknij górę pełnego bloku.");
         Block b=e.getClickedBlock();Location l=b.getLocation().add(.5,1.01,.5);
         if(!b.getType().isSolid()||!b.getRelative(0,1,0).isPassable()||!b.getRelative(0,2,0).isPassable()||zone==null||!zone.near(l,radius)||p.getLocation().distanceSquared(l)>25)throw new IllegalArgumentException("Brak wolnej powierzchni w strefie.");
+        if(nearDealer(l))throw new IllegalArgumentException("Zachowaj ponad 20 bloków od każdego dealera.");
         for(Factory other:factories.values())for(Station s:other.stations)if(s.anchor.near(l,1.1))throw new IllegalArgumentException("Miejsce zajęte.");
         if(f.stations.stream().filter(x->x.kind==k).count()>=stationLimit(k))throw new IllegalArgumentException("Limit stanowisk.");
         Station s=new Station(k,l);spawnStation(s);f.stations.add(s);f.kits.remove(token);deleteCopies(p,token,kitKey);
@@ -307,11 +323,18 @@ public final class RpModule implements Listener {
                 if(l!=null){l.getWorld().playSound(l,resource==Kind.WATER?Sound.ITEM_BUCKET_EMPTY:Sound.BLOCK_GRASS_PLACE,.55f,1.1f);l.getWorld().spawnParticle(resource==Kind.WATER?Particle.WATER_SPLASH:Particle.VILLAGER_HAPPY,l.clone().add(0,.55,0),8,.18,.12,.18,.015);}
                 if(s.prep<3){render(s,now,true);tell(p,"§a"+name(resource)+" §7— dodano do donicy.");return;}
             }
-            case REACTOR->f.take(Kind.CELL);
-            case FINISHER->{
-                UUID batch=id(held,kitKey);
-                if(batch==null||f.kits.get(batch)!=Kind.BATCH||held.getAmount()!=1||held.getType()!=material(Kind.BATCH))throw new IllegalArgumentException("Trzymaj zamknięty wsad odebrany z reaktora.");
-                f.take(Kind.CATALYST);f.kits.remove(batch);deleteCopies(p,batch,kitKey);
+            case REACTOR,SCAN,BEAM,PRESS,SEAL,FINISHER->{
+                int index=route(f.job).indexOf(s.kind);
+                if(index<0)throw new IllegalArgumentException("Nieprawidłowy moduł.");
+                if(index==0)f.take(Kind.CELL);
+                else{
+                    Kind need=stage(f.job,index-1);
+                    UUID batch=id(held,kitKey);
+                    if(batch==null||f.kits.get(batch)!=need||held.getAmount()!=1||held.getType()!=material(need))
+                        throw new IllegalArgumentException("Trzymaj "+name(need)+" z urządzenia "+name(route(f.job).get(index-1)));
+                    if(s.kind==Kind.FINISHER)f.take(Kind.CATALYST);
+                    f.kits.remove(batch);deleteCopies(p,batch,kitKey);
+                }
             }
             case ROLLER->{
                 Token t=validate(p,held);
@@ -320,7 +343,7 @@ public final class RpModule implements Listener {
             }
             default->throw new IllegalArgumentException("Nieznane stanowisko.");
         }
-        s.runSeconds=machineSeconds(s.kind);s.readyAt=now+s.runSeconds*1000L;s.running=true;
+        s.version++;s.runSeconds=machineSeconds(s.kind);s.readyAt=now+s.runSeconds*1000L;s.running=true;
         render(s,now,true);
         Location l=s.anchor.location();
         if(l!=null){l.getWorld().playSound(l,s.kind==Kind.PLANTER?Sound.ITEM_BONE_MEAL_USE:Sound.BLOCK_PISTON_EXTEND,.55f,1.1f);l.getWorld().spawnParticle(Particle.CLOUD,l.clone().add(0,.6,0),10,.2,.1,.2,.01);}
@@ -328,15 +351,15 @@ public final class RpModule implements Listener {
     }
     private void collect(Player p,Factory f,Station s){
         int slot=empty(p);if(slot<0)throw new IllegalArgumentException("Zwolnij miejsce w ekwipunku.");
-        Kind output=switch(s.kind){case REACTOR->Kind.BATCH;case FINISHER->Kind.CRYSTAL;case PLANTER->Kind.HERB;case ROLLER->Kind.JOINT;default->throw new IllegalArgumentException("Brak produktu.");};
-        if(output==Kind.BATCH){
-            if(f.kits.values().stream().filter(k->k==Kind.BATCH).count()>=10)throw new IllegalArgumentException("Limit zamkniętych wsadów: 10.");
-            UUID token=UUID.randomUUID();f.kits.put(token,Kind.BATCH);p.getInventory().setItem(slot,item(Kind.BATCH,token,kitKey));
+        Kind output=s.kind==Kind.ROLLER?Kind.JOINT:stage(f.job,route(f.job).indexOf(s.kind));
+        if(partial(output)){
+            if(f.kits.values().stream().filter(RpRules::partial).count()>=10)throw new IllegalArgumentException("Limit pakietów 10.");
+            UUID token=UUID.randomUUID();f.kits.put(token,output);p.getInventory().setItem(slot,item(output,token,kitKey));
         }else mint(p,output,slot);
-        s.running=false;s.readyAt=0;s.prep=0;render(s,System.currentTimeMillis(),true);
+        s.version++;s.running=false;s.readyAt=0;s.prep=0;render(s,System.currentTimeMillis(),true);
         Location l=s.anchor.location();if(l!=null){l.getWorld().spawnParticle(Particle.VILLAGER_HAPPY,l.clone().add(0,.9,0),12,.22,.25,.22,.03);l.getWorld().playSound(l,Sound.BLOCK_NOTE_BLOCK_CHIME,.65f,1.6f);}
-        tell(p,"§aOdebrano: §f"+name(output)+(output==Kind.BATCH?" §7— przenieś do przetwornika.":""));
-        if(output!=Kind.BATCH){f.completed++;if(jailEnabled()&&rng.nextInt(100)<raidChance(f.completed))arrest(p);}
+        tell(p,"§aOdebrano: §f"+name(output)+(partial(output)?" §7→ "+name(route(f.job).get(route(f.job).indexOf(s.kind)+1)):""));
+
     }
     /** Fuel offences share the prison, but do not confiscate unrelated inventory. */
     public boolean arrestFuel(Player p,int seconds){
@@ -350,7 +373,7 @@ public final class RpModule implements Listener {
     private void arrest(Player p){
         if(!jailEnabled())throw new IllegalArgumentException("Areszt jest wyłączony.");
         if(jail==null||jail.location()==null)return;
-        Map<UUID,Token> confiscated=new HashMap<>();
+        if(p.isInsideVehicle())p.leaveVehicle();Map<UUID,Token> confiscated=new HashMap<>();
         tokens.entrySet().removeIf(e->{boolean take=e.getValue().owner.equals(p.getUniqueId())&&contraband(e.getValue().kind);if(take)confiscated.put(e.getKey(),e.getValue());return take;});
         try{save();}catch(RuntimeException ex){tokens.putAll(confiscated);throw ex;}
         for(UUID id:confiscated.keySet())deleteCopies(p,id,tokenKey);
@@ -360,24 +383,40 @@ public final class RpModule implements Listener {
         tell(p,"§cZajęto stanowiska i kontrabandę. Kara "+fine+" PLN.");
     }
     private void dealerSpawn(){
-        if(dealer==null||!loaded(dealer.location()))return;
-        if(dealerHit!=null&&dealerHit.isValid()&&dealerParts.stream().allMatch(Entity::isValid))return;
-        removeDealer();Location l=dealer.location();World w=l.getWorld();
+        if(dealer!=null)spawnOne(dealer);
+        for(Anchor a:extra.values())spawnOne(a);
+    }
+    private void spawnOne(Anchor point){
+        Location l=point.location();if(!loaded(l))return;
+        List<Entity> dealerParts=rendered.computeIfAbsent(point,k->new ArrayList<>());
+        if(dealerParts.size()==3&&dealerParts.stream().allMatch(Entity::isValid))return;
+        dealerParts.forEach(Entity::remove);dealerParts.clear();World w=l.getWorld();
         try{
             dealerParts.add(w.spawn(l,ArmorStand.class,a->{a.setPersistent(false);a.setInvulnerable(true);a.setGravity(false);a.setMarker(true);a.setArms(true);a.setBasePlate(false);a.getEquipment().setHelmet(new ItemStack(Material.PLAYER_HEAD));a.getEquipment().setChestplate(new ItemStack(Material.LEATHER_CHESTPLATE));a.getEquipment().setLeggings(new ItemStack(Material.LEATHER_LEGGINGS));a.getEquipment().setBoots(new ItemStack(Material.LEATHER_BOOTS));}));
-            dealerHit=w.spawn(l,Interaction.class,d->{d.setPersistent(false);d.setInteractionWidth(.9f);d.setInteractionHeight(1.8f);d.setResponsive(true);});dealerParts.add(dealerHit);
+            Interaction dealerHit=w.spawn(l,Interaction.class,d->{d.setPersistent(false);d.setInteractionWidth(.9f);d.setInteractionHeight(1.8f);d.setResponsive(true);});dealerParts.add(dealerHit);
             dealerParts.add(w.spawn(l.clone().add(0,2.1,0),TextDisplay.class,d->{d.setPersistent(false);d.setBillboard(Display.Billboard.CENTER);d.text(COLORS.deserialize("§5§lDealer\n§7Trzymaj towar i kliknij"));d.setShadowed(true);d.setTransformation(new Transformation(new Vector3f(),new Quaternionf(),new Vector3f(.45f),new Quaternionf()));}));
         }catch(RuntimeException ex){removeDealer();throw ex;}
     }
-    private void removeDealer(){dealerParts.forEach(Entity::remove);dealerParts.clear();dealerHit=null;}
+    private void removeDealer(){rendered.values().forEach(list->list.forEach(Entity::remove));rendered.clear();}
+    private int heat(Player p){
+        long until=p.getPersistentDataContainer().getOrDefault(new NamespacedKey(plugin,"heat_until"),PersistentDataType.LONG,0L);
+        return (int)Math.min(8,Math.max(0,until-System.currentTimeMillis()+59999)/60000);
+    }
     private void sell(Player p){
+        if(p.isInsideVehicle())throw new IllegalArgumentException("Najpierw wysiądź.");
         requireEnabled();
         if(jailed(p))throw new IllegalArgumentException("Jesteś w areszcie.");
         sanitize(p);ItemStack held=p.getInventory().getItemInMainHand();if(id(held,tokenKey)==null)throw new IllegalArgumentException("Trzymaj towar w głównej ręce.");Token t=validate(p,held);int amount=salePrice(t.kind);
         if(t.kind==Kind.JOINT&&t.remaining<maxUses(t.kind))throw new IllegalArgumentException("Dealer skupuje tylko nieużywane jointy.");
         if(amount<=0)throw new IllegalArgumentException("Dealer nie skupuje tego przedmiotu.");
         if((long)economy.balance(p)+amount>Integer.MAX_VALUE)throw new IllegalArgumentException("Limit salda.");
+        int previous=heat(p);
         consume(p,held);economy.add(p,amount);tell(p,"§aSprzedano za "+amount+" PLN.");p.playSound(p.getLocation(),Sound.ENTITY_EXPERIENCE_ORB_PICKUP,.5f,1.2f);
+        if(contraband(t.kind)&&jailEnabled()&&jail!=null&&exit!=null){
+            boolean caught=rng.nextInt(100)<raidChance(previous);
+            p.getPersistentDataContainer().set(new NamespacedKey(plugin,"heat_until"),PersistentDataType.LONG,System.currentTimeMillis()+(caught?0:Math.min(8,previous+1)*60000L));
+            if(caught)arrest(p);else tell(p,"§7Kolejna sprzedaż • ryzyko "+raidChance(heat(p))+"%");
+        }
     }
     private void smoke(Player p,Kind kind,int units){
         UUID owner=p.getUniqueId();
@@ -405,7 +444,7 @@ public final class RpModule implements Listener {
             blockedHold.put(owner,holdClock);
             if(t.kind==Kind.HERB)throw new IllegalArgumentException("Krzak możesz sprzedać lub oddać do maszynki.");
             if(t.kind==Kind.CRYSTAL)throw new IllegalArgumentException("Meta jest wyłącznie towarem do sprzedaży.");
-            throw new IllegalArgumentException("Stary liquid możesz oddać dealerowi.");
+            throw new IllegalArgumentException("Ten produkt możesz oddać dealerowi.");
         }
         UUID uuid=id(held,tokenKey);int slot=p.getInventory().getHeldItemSlot();Hold h=holds.get(owner);
         if(h!=null&&h.token.equals(uuid)&&h.slot==slot){
@@ -470,11 +509,75 @@ public final class RpModule implements Listener {
         if(!e.getPlayer().hasPermission(USE)||!enabled())return;
         safe(e.getPlayer(),()->{if(kit!=null)place(e.getPlayer(),item,e,kit);else useProduct(e.getPlayer(),item);});
     }
+    private final Map<UUID,Long> sabotageUntil=new HashMap<>();
+    private final class Challenge implements InventoryHolder {
+        final Station station;final Factory factory;final UUID owner;final boolean sabotage;
+        final Inventory inv;final long expires=System.currentTimeMillis()+18000;
+        final int prep;final long version;int step;boolean done;
+        final List<Integer> positions=new ArrayList<>();
+        Challenge(Station s,Factory f,UUID id,boolean attack){
+            station=s;factory=f;owner=id;sabotage=attack;prep=s.prep;version=s.version;
+            inv=Bukkit.createInventory(this,27,attack?"§4Sabotaż • 1 → 6":s.kind==Kind.PLANTER?"§2Sortuj nasiona • 1 → 4":"§5Dopasuj symbol w środku");
+            for(int i=0;i<27;i++)positions.add(i);
+            Collections.shuffle(positions,rng);draw();
+        }
+        public Inventory getInventory(){return inv;}
+        void draw(){
+            for(int i=0;i<27;i++)inv.setItem(i,menuIcon(Material.GRAY_STAINED_GLASS_PANE," "));
+            if(!sabotage&&station.kind!=Kind.PLANTER){
+                Material[] icons={Material.DIAMOND,Material.GOLD_INGOT,Material.EMERALD,Material.AMETHYST_SHARD,Material.REDSTONE,Material.IRON_INGOT,Material.COAL};
+                int match=rng.nextInt(7);
+                inv.setItem(4,menuIcon(icons[match],"§eZnajdź taki sam • "+(step+1)+"/4"));
+                for(int i=0;i<7;i++)inv.setItem(10+i,menuIcon(icons[i],"§b◆"));
+                positions.set(step,10+match);return;
+            }
+            for(int i=step;i<(sabotage?6:4);i++){
+                ItemStack icon=menuIcon(sabotage?Material.REDSTONE:station.kind==Kind.PLANTER?Material.WHEAT_SEEDS:Material.AMETHYST_SHARD,"§e◆ "+(i+1));
+                icon.setAmount(i+1);inv.setItem(positions.get(i),icon);
+            }
+        }
+        void click(Player p,int slot){
+            if(done)return;
+            Station s=station;Factory f=factory;
+            if(System.currentTimeMillis()>expires||factories.get(owner)!=f||!f.stations.contains(s)||!s.anchor.near(p.getLocation(),4)
+              ||s.version!=version||s.prep!=prep||!enabled()||!jobEnabled(f.job)||jailed(p)||p.isDead()||!p.hasPermission(USE)
+              ||p.getGameMode()==GameMode.SPECTATOR||sabotage==owner.equals(p.getUniqueId()))throw new IllegalArgumentException("Zadanie wygasło.");
+            if(slot!=positions.get(step)){step=0;draw();p.playSound(p.getLocation(),Sound.BLOCK_NOTE_BLOCK_BASS,.4f,.7f);return;}
+            p.playSound(p.getLocation(),Sound.BLOCK_NOTE_BLOCK_PLING,.45f,.8f+.17f*step);
+            if(++step<(sabotage?6:4)){draw();return;}
+            done=true;
+            if(!sabotage){if(p.getGameMode()!=GameMode.SURVIVAL)throw new IllegalArgumentException("Wymagany Survival.");machineClick(p,f,s);return;}
+            
+            if(p.getGameMode()!=GameMode.SURVIVAL||System.currentTimeMillis()<s.protectedUntil||System.currentTimeMillis()<sabotageUntil.getOrDefault(p.getUniqueId(),0L))
+                throw new IllegalArgumentException("Ochrona stanowiska lub przerwa po sabotażu.");
+            sabotageUntil.put(p.getUniqueId(),System.currentTimeMillis()+90000);
+            s.hp--;s.version++;s.protectedUntil=System.currentTimeMillis()+30000;
+            Location l=s.anchor.location();l.getWorld().spawnParticle(Particle.SMOKE_LARGE,l.clone().add(0,.7,0),12,.2,.3,.2,.02);
+            l.getWorld().playSound(l,Sound.BLOCK_ANVIL_LAND,.5f,.85f);
+            if(s.hp<=0){s.clear();f.stations.remove(s);}
+            else if(s.running)s.readyAt+=30000;
+            String detail=name(s.kind)+(s.hp==0?" • zniszczono":" • uszkodzono 1/2");
+            tell(p,detail);Player other=Bukkit.getPlayer(owner);if(other!=null)tell(other,"§cSabotaż • "+detail);
+        }
+    }
+    @EventHandler public void puzzleDrag(InventoryDragEvent e){if(e.getView().getTopInventory().getHolder() instanceof Challenge)e.setCancelled(true);}
+    @EventHandler public void puzzleClick(InventoryClickEvent e){
+        if(!(e.getView().getTopInventory().getHolder() instanceof Challenge c))return;
+        e.setCancelled(true);
+        if(e.getWhoClicked() instanceof Player p&&e.getClick()==ClickType.LEFT&&e.getRawSlot()>=0&&e.getRawSlot()<27){
+            Bukkit.getScheduler().runTask(plugin,()->{
+                if(p.isOnline()&&p.getOpenInventory().getTopInventory().getHolder()==c){
+                    safe(p,()->c.click(p,e.getRawSlot()));
+                    if(c.done||System.currentTimeMillis()>c.expires)p.closeInventory();
+                }
+            });
+        }
+    }
     private void interaction(PlayerInteractEntityEvent e){
         Player p=e.getPlayer();Entity ent=e.getRightClicked();
         if(tagged(e.getHand()==EquipmentSlot.HAND?p.getInventory().getItemInMainHand():p.getInventory().getItemInOffHand())&&(ent instanceof ItemFrame||ent instanceof ArmorStand)){e.setCancelled(true);return;}
-        if(dealerHit!=null&&dealerHit.equals(ent)){
-            e.setCancelled(true);if(e.getHand()!=EquipmentSlot.HAND||!enabled()||!p.hasPermission(USE)||!dealer.near(p.getLocation(),4))return;
+        if(ent instanceof Interaction&&rendered.values().stream().anyMatch(list->list.contains(ent))){
+            e.setCancelled(true);if(e.getHand()!=EquipmentSlot.HAND||!enabled()||!p.hasPermission(USE)||ent.getWorld()!=p.getWorld()||ent.getLocation().distanceSquared(p.getLocation())>16)return;
             long now=System.nanoTime();Long last=lastDealerClick.get(p.getUniqueId());
             if(last!=null&&now-last<350_000_000L)return;
             lastDealerClick.put(p.getUniqueId(),now);holds.remove(p.getUniqueId());
@@ -482,14 +585,32 @@ public final class RpModule implements Listener {
         }
         if(e.getHand()!=EquipmentSlot.HAND)return;
         for(var entry:factories.entrySet())for(Station s:entry.getValue().stations)if(ent.equals(s.hit)){
-            e.setCancelled(true);if(!enabled()||!jobEnabled(entry.getValue().job)||!entry.getKey().equals(p.getUniqueId())||!p.hasPermission(USE)||!s.anchor.near(p.getLocation(),4))return;
+            e.setCancelled(true);if(!enabled()||!jobEnabled(entry.getValue().job)||jailed(p)||!p.hasPermission(USE)||!s.anchor.near(p.getLocation(),4))return;
             long tick=System.nanoTime();Long last=lastMachineClick.get(p.getUniqueId());if(last!=null&&tick-last<300_000_000L)return;lastMachineClick.put(p.getUniqueId(),tick);
-            Factory f=entry.getValue();safe(p,()->machineClick(p,f,s));return;
+            Factory f=entry.getValue();boolean attack=!entry.getKey().equals(p.getUniqueId());
+            if(attack){
+                if(!p.isSneaking()||p.getGameMode()!=GameMode.SURVIVAL){tell(p,"§7Sabotaż • Shift + PPM w Survival");return;}
+                if(System.currentTimeMillis()<s.protectedUntil||System.currentTimeMillis()<sabotageUntil.getOrDefault(p.getUniqueId(),0L)){tell(p,"§7Ochrona lub przerwa po sabotażu.");return;}
+            }
+            if(!attack&&!s.running&&s.kind!=Kind.PLANTER&&s.kind!=Kind.ROLLER){
+                int step=route(f.job).indexOf(s.kind);
+                if(step>0&&f.kits.get(id(p.getInventory().getItemInMainHand(),kitKey))!=stage(f.job,step-1)){
+                    tell(p,"§eTrzymaj "+name(stage(f.job,step-1))+" • "+name(route(f.job).get(step-1)));return;
+                }
+            }
+            if(attack||!s.running&&(s.kind!=Kind.PLANTER||s.prep==1)){
+                if(!attack){
+                    int index=route(f.job).indexOf(s.kind);
+                    Kind required=s.kind==Kind.PLANTER?Kind.SEED:index==0?Kind.CELL:s.kind==Kind.FINISHER?Kind.CATALYST:null;
+                    if(required!=null&&f.stock(required)<1){tell(p,"§eKup w /ep • "+name(required));return;}
+                }
+                p.openInventory(new Challenge(s,f,entry.getKey(),attack).inv);
+            }else safe(p,()->machineClick(p,f,s));return;
         }
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void interact(PlayerInteractEntityEvent e){interaction(e);}
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void interactAt(PlayerInteractAtEntityEvent e){interaction(e);}
-    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void dealerArmor(PlayerArmorStandManipulateEvent e){if(dealerParts.contains(e.getRightClicked())||tagged(e.getPlayerItem()))e.setCancelled(true);}
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void dealerArmor(PlayerArmorStandManipulateEvent e){if(rendered.values().stream().anyMatch(list->list.contains(e.getRightClicked()))||tagged(e.getPlayerItem()))e.setCancelled(true);}
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void placeBlock(BlockPlaceEvent e){if(id(e.getItemInHand(),kitKey)!=null||id(e.getItemInHand(),tokenKey)!=null)e.setCancelled(true);}
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void wear(PlayerItemDamageEvent e){
         if(id(e.getItem(),tokenKey)!=null)e.setCancelled(true);
@@ -523,7 +644,7 @@ public final class RpModule implements Listener {
         i.setItem(1,menuIcon(Material.NETHER_STAR,m.page==Page.HOME?"§d§lCZARNY RYNEK":"§7Strona główna","§7Przejdź do menu głównego"));
         i.setItem(3,menuIcon(Material.IRON_PICKAXE,m.page==Page.JOBS?"§d§lPRACE":"§fPrace","§7Wybierz zajęcie"));
         i.setItem(5,menuIcon(Material.CHEST,m.page==Page.SHOP?"§d§lSKLEP":"§fSklep","§7Gotowe produkty i urządzenia"));
-        i.setItem(4,menuIcon(Material.PURPLE_STAINED_GLASS_PANE,switch(m.page){case HOME->"§dStrona główna";case JOBS->"§dWybór pracy";case SHOP->"§bSklep";case GROW->"§aWyposażenie uprawy";case LAB->"§dWyposażenie laboratorium";}));
+        i.setItem(4,menuIcon(Material.PURPLE_STAINED_GLASS_PANE,switch(m.page){case HOME->"§dStrona główna";case JOBS->"§dWybór pracy";case SHOP->"§bSklep";case GROW->"§aWyposażenie uprawy";case LAB->f==null?"§dWyposażenie":"§d"+jobName(f.job);}));
         i.setItem(7,menuIcon(Material.GOLD_INGOT,"§a§l"+economy.balance(p)+" PLN","§7Twoje saldo"));
         i.setItem(45,menuIcon(Material.ARROW,"§fPowrót","§7Do strony głównej"));
         i.setItem(49,menuIcon(f==null?Material.PAPER:Material.WRITABLE_BOOK,f==null?"§7Nie pracujesz":"§a"+jobName(f.job),
@@ -535,20 +656,25 @@ public final class RpModule implements Listener {
                 i.setItem(24,menuIcon(Material.CHEST,"§b§lSKLEP","§7Produkty i e-papierosy","§eKliknij"));
             }
             case JOBS->{
-                i.setItem(20,menuIcon(Material.FERN,"§a§lSPRZEDAWCA MARIHUANY","§7Do 3 własnych donic","§7Skup krzaka: §a110 PLN","§7Skup jointa: §a175 PLN","§eKliknij — rozpocznij i otwórz sklep"));
-                i.setItem(24,menuIcon(Material.AMETHYST_SHARD,"§d§lPRODUCENT METY","§7Dwa stanowiska, zamknięte wsady","§7Skup produktu: §a300 PLN","§eKliknij — rozpocznij i otwórz sklep"));
+                for(Job j:Job.values())i.setItem(19+j.ordinal()*2,menuIcon(material(product(j)),"§d§l"+jobName(j),"§7Cztery stanowiska • "+route(j).stream().mapToInt(this::machineSeconds).sum()+" s","§7Skup §a"+salePrice(product(j))+" PLN","§eKliknij, aby rozpocząć"));
             }
             case SHOP->{
                 offer(m,p,10,Kind.JOINT,"§7Gotowy produkt");offer(m,p,12,Kind.CRYSTAL,"§7Wyłącznie sprzedaż");offer(m,p,14,Kind.CIGARETTE,"§7Jednorazowy");
                 offer(m,p,19,Kind.VAPE,"");offer(m,p,21,Kind.VAPE_RED,"");offer(m,p,23,Kind.VAPE_BLUE,"");offer(m,p,25,Kind.BLINKER,"");offer(m,p,31,Kind.BLINKER_BOROWKA,"§cKlątwa: śmierć postaci po 30 s");
             }
-            case GROW->{
-                offer(m,p,11,Kind.PLANTER,"§7Rozstaw na podłodze");offer(m,p,15,Kind.ROLLER,"§7Przetwarzanie krzaka");
-                offer(m,p,29,Kind.SOIL,"§7Zapas gry");offer(m,p,31,Kind.SEED,"§7Zapas gry");offer(m,p,33,Kind.WATER,"§7Zapas gry");
-            }
-            case LAB->{
-                offer(m,p,11,Kind.REACTOR,"§7Pierwszy moduł");offer(m,p,15,Kind.FINISHER,"§7Drugi moduł");
-                offer(m,p,29,Kind.CELL,"§7Abstrakcyjny wkład gry");offer(m,p,33,Kind.CATALYST,"§7Abstrakcyjny wkład gry");
+            case GROW,LAB->{
+                if(f==null)break;
+                for(int n=0;n<4;n++){
+                    Kind k=route(f.job).get(n);
+                    offer(m,p,10+n*2,k,"§eEtap "+(n+1)+" §8• §f"+machineSeconds(k)+" s");
+                }
+                if(f.job==Job.GROW){
+                    offer(m,p,22,Kind.ROLLER,"§7Dodatkowo • joint "+salePrice(Kind.JOINT)+" PLN");
+                    offer(m,p,29,Kind.SOIL,"§7Zapas gry");offer(m,p,31,Kind.SEED,"§7Zapas gry");offer(m,p,33,Kind.WATER,"§7Zapas gry");
+                }else{
+                    offer(m,p,29,Kind.CELL,"§7Wkład do pierwszego modułu");
+                    if(f.job==Job.LAB)offer(m,p,33,Kind.CATALYST,"§7Wkład do czwartego modułu");
+                }
             }
         }
     }
@@ -561,8 +687,8 @@ public final class RpModule implements Listener {
         else if(slot==53){if(jailed(p))throw new IllegalArgumentException("Poczekaj na koniec aresztu.");stop(p,true);m.page=Page.HOME;tell(p,"§7Praca zakończona. Gotowe produkty zachowane.");}
         else if(m.page==Page.HOME&&slot==20)m.page=Page.JOBS;
         else if(m.page==Page.HOME&&slot==24)m.page=Page.SHOP;
-        else if(m.page==Page.JOBS&&(slot==20||slot==24)){
-            Job j=slot==20?Job.GROW:Job.LAB;Factory f=factories.get(p.getUniqueId());
+        else if(m.page==Page.JOBS&&Set.of(19,21,23,25).contains(slot)){
+            Job j=Job.values()[(slot-19)/2];Factory f=factories.get(p.getUniqueId());
             if(f==null)start(p,j);else if(f.job!=j)throw new IllegalArgumentException("Najpierw zakończ obecną pracę.");
             m.page=j==Job.GROW?Page.GROW:Page.LAB;
         }else if(m.offers.containsKey(slot))purchase(p,m.offers.get(slot));
@@ -640,17 +766,22 @@ public final class RpModule implements Listener {
             if(s.soil.getBlock().getMaterial()!=ground)s.soil.setBlock(ground.createBlockData());
         }
         if(s.core!=null&&s.core.isValid()&&s.kind!=Kind.POWER){
+            if(Set.of(Kind.SCAN,Kind.BEAM,Kind.SEAL,Kind.PRESS).contains(s.kind)&&(instant||s.running)){
+                float height=s.running&&now<s.readyAt?.80f+.095f*(float)Math.sin(now*.003):.88f;
+                s.core.setInterpolationDuration(instant?0:8);s.core.setInterpolationDelay(0);
+                s.core.setTransformation(new Transformation(new Vector3f(0,height-.78f,0),new Quaternionf(),new Vector3f(.58f,.08f,.62f),new Quaternionf()));
+            }
             Material mat=s.running&&now>=s.readyAt?Material.LIME_STAINED_GLASS:s.running?Material.MAGENTA_STAINED_GLASS:Material.GRAY_STAINED_GLASS;
             if(s.core.getBlock().getMaterial()!=mat)s.core.setBlock(mat.createBlockData());
         }
         if(s.status!=null&&s.status.isValid()){
             String line=s.kind==Kind.POWER?"§7Gotowe":s.running?(now>=s.readyAt?"§a§lODBIERZ":("§e"+((s.readyAt-now+999)/1000)+" s")):"§7PPM — "+(s.kind==Kind.PLANTER?(s.prep==0?"dodaj ziemię":s.prep==1?"dodaj nasiona":"dodaj wodę"):s.kind==Kind.ROLLER?" włóż krzak":s.kind==Kind.FINISHER?" włóż wsad":" uruchom");
-            var component=COLORS.deserialize((s.kind==Kind.PLANTER||s.kind==Kind.ROLLER?"§a§l":"§d§l")+name(s.kind)+"\n"+line);
+            var component=COLORS.deserialize((s.kind==Kind.PLANTER||s.kind==Kind.ROLLER?"§a§l":"§d§l")+name(s.kind)+(s.hp==1?" §c⚠":"")+"\n"+line);
             if(!component.equals(s.status.text()))s.status.text(component);
         }
     }
     private void pulse(){
-        try{if(enabled())dealerSpawn();else if(dealerHit!=null)removeDealer();}catch(RuntimeException ex){plugin.getLogger().log(Level.WARNING,"Dealer",ex);}
+        try{if(enabled())dealerSpawn();else if(!rendered.isEmpty())removeDealer();}catch(RuntimeException ex){plugin.getLogger().log(Level.WARNING,"Dealer",ex);}
         long now=System.currentTimeMillis();
         for(Player p:Bukkit.getOnlinePlayers()){
             try{
@@ -673,7 +804,7 @@ public final class RpModule implements Listener {
                         if(s.kind!=Kind.PLANTER&&rng.nextInt(8)==0)l.getWorld().playSound(l,Sound.BLOCK_PISTON_CONTRACT,.16f,.8f);
                     }
                 }
-                f.bar.setTitle("§d"+jobName(f.job)+" §8| §ePracuje "+working+" §8| §aGotowe "+ready+" §8| §cRyzyko "+(jailEnabled()?raidChance(f.completed+1):0)+"%");
+                f.bar.setTitle("§d"+jobName(f.job)+" §8| §ePracuje "+working+" §8| §aGotowe "+ready+" §8| §cRyzyko "+(jailEnabled()?raidChance(heat(p)):0)+"%");
                 f.bar.setProgress(ready>0?1:working>0?best:0);
             }catch(RuntimeException ex){plugin.getLogger().log(Level.WARNING,"Błąd odświeżenia czarnego rynku",ex);}
         }
@@ -685,7 +816,7 @@ public final class RpModule implements Listener {
     private int cfg(String key,int def,int min,int max){return Math.max(min,Math.min(max,plugin.getConfig().getInt("rp."+key,def)));}
     private String kindKey(Kind k){return k.name().toLowerCase(Locale.ROOT);}
     private int basePrice(Kind k){return cfg("buy."+kindKey(k),RpRules.cost(k),1,1000000);}
-    private int inputCost(Job j){return j==Job.GROW?basePrice(Kind.SOIL)+basePrice(Kind.SEED)+basePrice(Kind.WATER):basePrice(Kind.CELL)+basePrice(Kind.CATALYST);}
+    private int inputCost(Job j){return j==Job.GROW?basePrice(Kind.SOIL)+basePrice(Kind.SEED)+basePrice(Kind.WATER):basePrice(Kind.CELL)+(j==Job.LAB?basePrice(Kind.CATALYST):0);}
     private int defaultProfit(Job j){Kind k=product(j);return Math.max(1,Math.min(100000,cfg("sell."+kindKey(k),RpRules.sale(k),1,1000000)-inputCost(j)));}
     private int profit(Job j){return cfg("average."+j.name().toLowerCase(Locale.ROOT),defaultProfit(j),1,100000);}
     private int price(Kind k){
@@ -694,6 +825,7 @@ public final class RpModule implements Listener {
         return k==Kind.CRYSTAL||k==Kind.JOINT?retailPrice(base,salePrice(k)):base;
     }
     private int salePrice(Kind k){return switch(k){
+        case ARTWORK->dealerPrice(inputCost(Job.ART),profit(Job.ART),false);case RELICBOX->dealerPrice(inputCost(Job.RELIC),profit(Job.RELIC),false);
         case HERB->dealerPrice(inputCost(Job.GROW),profit(Job.GROW),false);
         case JOINT->dealerPrice(inputCost(Job.GROW),profit(Job.GROW),true);
         case CRYSTAL->dealerPrice(inputCost(Job.LAB),profit(Job.LAB),false);
@@ -721,7 +853,7 @@ public final class RpModule implements Listener {
             for(Kind k:Kind.values())if(shop(k)&&k!=Kind.CRYSTAL&&k!=Kind.JOINT)result.add(core.numberOption("rp.buy."+kindKey(k),"Sklep: "+name(k),RpRules.cost(k),1,1000000));
         }else{
             for(Job j:Job.values())result.add(core.booleanOption("rp.jobs."+j.name().toLowerCase(Locale.ROOT),jobName(j),true));
-            for(Kind k:List.of(Kind.PLANTER,Kind.REACTOR,Kind.FINISHER,Kind.ROLLER))result.add(core.numberOption("rp.duration."+kindKey(k),name(k)+" — czas (s)",RpRules.duration(k),1,3600));
+            for(Kind k:List.of(Kind.PLANTER,Kind.REACTOR,Kind.FINISHER,Kind.ROLLER,Kind.BEAM,Kind.PRESS,Kind.SCAN,Kind.SEAL))result.add(core.numberOption("rp.duration."+kindKey(k),name(k)+" — czas (s)",RpRules.duration(k),1,3600));
             result.add(core.booleanOption("rp.jail-enabled","Areszt i kontrole",true));
             result.add(core.numberOption("rp.jail-radius","Promień aresztu (bloki)",5,3,32));
             result.add(core.numberOption("rp.jail-seconds","Czas aresztu (s)",60,5,3600));
@@ -827,19 +959,28 @@ public final class RpModule implements Listener {
             if(cmd.equals("rpadmin")){
                 if(!p.hasPermission(ADMIN))throw new IllegalArgumentException("Brak uprawnień.");
                 if(a.length==0)return false;
-                if(!factories.isEmpty()&&Set.of("zone","dealer","jail","exit").contains(a[0]))throw new IllegalArgumentException("Najpierw zakończ aktywne fabryki.");
-                Anchor oldZone=zone,oldDealer=dealer,oldJail=jail,oldExit=exit;int oldRadius=radius;
+                if(a[0].equals("dealers")){tell(p,"Dealer główny "+(dealer!=null)+" • "+extra.keySet());return true;}
+                if(!factories.isEmpty()&&Set.of("zone","dealer","deldealer","dealers","jail","exit").contains(a[0]))throw new IllegalArgumentException("Najpierw zakończ aktywne fabryki.");
+                var previousDealers=new LinkedHashMap<>(extra);Anchor oldZone=zone,oldDealer=dealer,oldJail=jail,oldExit=exit;int oldRadius=radius;
                 switch(a[0]){
-                    case "zone"->{if(a.length!=2)return false;int r=Integer.parseInt(a[1]);if(r<8||r>128)throw new IllegalArgumentException("Promień 8–128.");zone=Anchor.of(p.getLocation());radius=r;}
-                    case "dealer"->{if(a.length!=1)return false;dealer=Anchor.of(p.getLocation());}
+                    case "zone"->{if(a.length!=2)return false;int r=Integer.parseInt(a[1]);if(r<8||r>1024)throw new IllegalArgumentException("Promień 8–1024.");zone=Anchor.of(p.getLocation());radius=r;}
+                    case "dealer"->{
+                        Anchor here=Anchor.of(p.getLocation());
+                        String key=a.length==1?"main":a[1];
+                        if(!"main".equals(key)&&dealer!=null&&dealer.near(p.getLocation(),1.5)||extra.entrySet().stream().anyMatch(pair->!pair.getKey().equals(key)&&pair.getValue().near(p.getLocation(),1.5)))throw new IllegalArgumentException("Za blisko innego dealera.");
+                        if(a.length==1)dealer=here;
+                        else if(a.length==2&&a[1].matches("[a-z0-9_-]{1,24}")&&!a[1].equals("main")&&(extra.size()<31||extra.containsKey(a[1])))extra.put(a[1],Anchor.of(p.getLocation()));
+                        else throw new IllegalArgumentException("Podaj ID a-z, 0-9, _ lub - (limit 31 dodatkowych).");
+                    }
+                    case "deldealer"->{if(a.length!=2)return false;if(a[1].equals("main"))dealer=null;else if(extra.remove(a[1])==null)throw new IllegalArgumentException("Brak dealera.");}
                     case "jail"->{if(a.length!=1)return false;if(exit!=null&&exit.near(p.getLocation(),6))throw new IllegalArgumentException("Areszt musi być ponad 6 bloków od wyjścia.");jail=Anchor.of(p.getLocation());}
                     case "exit"->{if(a.length!=1)return false;if(jail!=null&&jail.near(p.getLocation(),6))throw new IllegalArgumentException("Wyjście musi być ponad 6 bloków od aresztu.");exit=Anchor.of(p.getLocation());}
                     case "raid"->{if(a.length!=2)return false;Player target=Bukkit.getPlayerExact(a[1]);if(target==null||!factories.containsKey(target.getUniqueId()))throw new IllegalArgumentException("Brak aktywnej fabryki gracza.");arrest(target);return true;}
                     case "release"->{if(a.length!=2)return false;Player target=Bukkit.getPlayerExact(a[1]);if(target==null||!jailed(target))throw new IllegalArgumentException("Gracz musi być online i w areszcie.");release(target);return true;}
                     default->{return false;}
                 }
-                try{save();}catch(RuntimeException ex){zone=oldZone;dealer=oldDealer;jail=oldJail;exit=oldExit;radius=oldRadius;throw ex;}
-                if(a[0].equals("dealer"))removeDealer();tell(p,"§aZapisano punkt "+a[0]+".");return true;
+                try{save();}catch(RuntimeException ex){extra.clear();extra.putAll(previousDealers);zone=oldZone;dealer=oldDealer;jail=oldJail;exit=oldExit;radius=oldRadius;throw ex;}
+                if(a[0].equals("dealer")||a[0].equals("deldealer"))removeDealer();tell(p,"§aZapisano punkt "+a[0]+".");return true;
             }
             if(!p.hasPermission(USE))throw new IllegalArgumentException("Brak uprawnień.");
             requireEnabled();
@@ -856,11 +997,11 @@ public final class RpModule implements Listener {
     }
     public List<String> complete(CommandSender sender,String cmd,String[] a){
         if(a.length==0)return List.of();List<String> choices=List.of();
-        if(cmd.equals("rpadmin")&&sender.hasPermission(ADMIN)&&a.length==1)choices=List.of("zone","dealer","jail","exit","release","raid");
+        if(cmd.equals("rpadmin")&&sender.hasPermission(ADMIN)&&a.length==1)choices=List.of("zone","dealer","deldealer","dealers","jail","exit","release","raid");
         if(cmd.equals("czarnyrynek")&&sender.hasPermission(USE)){
             if(a.length==1)choices=List.of("start","stop","buy");
-            if(a.length==2&&a[0].equals("start"))choices=List.of("lab","grow");
-            if(a.length==2&&a[0].equals("buy"))choices=List.of("planter","roller","soil","seed","water","reactor","finisher","cell","catalyst","joint","crystal","vape","vape_red","vape_blue","blinker","blinker_borowka","cigarette");
+            if(a.length==2&&a[0].equals("start"))choices=List.of("lab","grow","art","relic");
+            if(a.length==2&&a[0].equals("buy"))choices=List.of("beam","press","scan","seal","planter","roller","soil","seed","water","reactor","finisher","cell","catalyst","joint","crystal","vape","vape_red","vape_blue","blinker","blinker_borowka","cigarette");
         }
         String pre=a[a.length-1].toLowerCase(Locale.ROOT);return choices.stream().filter(x->x.startsWith(pre)).toList();
     }

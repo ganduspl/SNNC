@@ -6,6 +6,13 @@ public final class CasinoMathTest {
     private static void ok(boolean b){if(!b)throw new AssertionError();checks++;}
     private static void bad(Runnable r){try{r.run();}catch(IllegalArgumentException ex){checks++;return;}throw new AssertionError("Expected failure");}
     public static void main(String[] args){
+        for(int field=4;field<=14;field++)for(int row=0;row<12;row++){
+            int total=0;
+            eq(0,CasinoMath.roulette(10,field,row,0));
+            for(int n=0;n<37;n++)total+=CasinoMath.roulette(10,field,row,n);
+            eq(360,total);
+        }
+        eq(360+20+120,CasinoMath.roulette(10,3,7,7)+CasinoMath.roulette(10,4,0,7)+CasinoMath.roulette(10,14,2,7));
         Set<Integer> values=new HashSet<>();for(int n:CasinoMath.WHEEL)values.add(n);eq(37,values.size());
         for(int n=0;n<37;n++)ok(values.contains(n));
         int red=0,black=0,green=0,number=0;
