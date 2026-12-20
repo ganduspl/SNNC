@@ -12,8 +12,9 @@ import java.util.*;
 
 public final class AdminPanel implements Listener {
     public static final String PERMISSION="snnc.admin.settings";
-    private static final String[] GROUPS={"Moduły","Prace legalne","Czarny rynek — zarobki i sklep","Czarny rynek — ustawienia","Kasyno","Wypożyczalnie","HUD i TAB"};
-    private static final Material[] ICONS={Material.REDSTONE,Material.IRON_PICKAXE,Material.EMERALD,Material.CLOCK,Material.GOLD_INGOT,Material.DIAMOND_AXE,Material.MAP};
+    private static final String[] GROUPS={"Moduły","Prace legalne","Czarny rynek — zarobki i sklep","Czarny rynek — ustawienia","Kasyno","Wypożyczalnie","HUD i TAB","Particles","Salon i pojazdy","NPC sklepów"};
+    private static final Material[] ICONS={Material.REDSTONE,Material.IRON_PICKAXE,Material.EMERALD,Material.CLOCK,Material.GOLD_INGOT,Material.DIAMOND_AXE,Material.MAP,Material.NETHER_STAR,Material.MINECART,Material.VILLAGER_SPAWN_EGG};
+    private static final int[] GROUP_SLOTS={19,20,21,22,23,24,25,29,31,33};
     private static final int[] SLOTS={10,11,12,13,14,15,16,19,20,21,22,23,24,25,28,29,30,31,32,33,34,37,38,39,40,41,42,43};
     private final CorePlugin core;
     private static final class Menu implements InventoryHolder {
@@ -40,12 +41,12 @@ public final class AdminPanel implements Listener {
         for(int i=0;i<54;i++)inv.setItem(i,background);
         if(m.group<0){
             inv.setItem(4,icon(Material.NETHER_STAR,"§b§lPANEL ADMINISTRACYJNY","§7Zmiany zapisują się od razu."));
-            for(int i=0;i<GROUPS.length;i++)inv.setItem(19+i,icon(ICONS[i],"§b§l"+GROUPS[i],"§7Kliknij, aby otworzyć"));
+            for(int i=0;i<GROUPS.length;i++)inv.setItem(GROUP_SLOTS[i],icon(ICONS[i],"§b§l"+GROUPS[i],"§7Kliknij, aby otworzyć"));
             inv.setItem(49,icon(Material.BARRIER,"§cZamknij"));return;
         }
         List<Option> rows=group(m.group);int pages=Math.max(1,(rows.size()+SLOTS.length-1)/SLOTS.length);
         m.page=Math.max(0,Math.min(m.page,pages-1));
-        inv.setItem(4,icon(ICONS[m.group],"§b§l"+GROUPS[m.group],"§7Strona "+(m.page+1)+"/"+pages,"§7LPM +1 / PPM -1","§7Shift+LPM +10 / Shift+PPM -10","§7Dokładnie: /snncadmin set <klucz> <wartość>"));
+        inv.setItem(4,icon(ICONS[m.group],"§b§l"+GROUPS[m.group],"§7Strona "+(m.page+1)+"/"+pages,"§7LPM/PPM: +/−1, Shift: +/−10","§7Duże ceny: +/−100, Shift: +/−1000","§7Dokładnie: /snncadmin set <klucz> <wartość>"));
         for(int i=0;i<SLOTS.length;i++){
             int at=m.page*SLOTS.length+i;if(at>=rows.size())break;
             Option o=rows.get(at);m.rows.put(SLOTS[i],o);
@@ -53,6 +54,7 @@ public final class AdminPanel implements Listener {
                 "§f§l"+o.label(),o.toggle()?(o.value()==1?"§aWŁĄCZONE":"§cWYŁĄCZONE"):"§7Wartość: §a"+o.value(),
                 "§8"+o.key(),o.toggle()?"§7Kliknij, aby przełączyć":"§7Zakres: "+o.min()+"–"+o.max()));
         }
+        if(m.group==8)inv.setItem(48,icon(Material.MINECART,"§bZarządzaj posiadanymi pojazdami","§7Lista, odstawienie do garażu, serwis"));
         if(m.page>0)inv.setItem(45,icon(Material.ARROW,"§bPoprzednia strona"));
         inv.setItem(49,icon(Material.OAK_DOOR,"§bPowrót do kategorii"));
         if(m.page+1<pages)inv.setItem(53,icon(Material.ARROW,"§bNastępna strona"));
@@ -66,11 +68,12 @@ public final class AdminPanel implements Listener {
         Bukkit.getScheduler().runTask(core,()->{
             try{
                 if(!p.isOnline()||!p.hasPermission(PERMISSION)||p.getOpenInventory().getTopInventory().getHolder()!=m)return;
-                if(m.group<0){if(slot==49){p.closeInventory();return;}if(slot>=19&&slot<19+GROUPS.length){m.group=slot-19;m.page=0;}}
+                if(m.group<0){if(slot==49){p.closeInventory();return;}for(int j=0;j<GROUP_SLOTS.length;j++)if(slot==GROUP_SLOTS[j]){m.group=j;m.page=0;break;}}
+                else if(m.group==8&&slot==48){core.openVehicleAdmin(p);return;}
                 else if(slot==49){m.group=-1;m.page=0;}
                 else if(slot==45)m.page--;else if(slot==53)m.page++;
                 else if(m.rows.containsKey(slot)){
-                    Option o=m.rows.get(slot);int delta=c.isShiftClick()?10:1;if(c.isRightClick())delta=-delta;
+                    Option o=m.rows.get(slot);int delta=c.isShiftClick()?10:1;if(o.max()>=1000000&&o.key().contains("price"))delta*=100;if(c.isRightClick())delta=-delta;
                     o.set(o.toggle()?1-o.value():o.adjusted(delta));message(p,"§a"+o.label()+" §7= §f"+o.value());
                     core.getLogger().info("Ustawienie "+p.getName()+": "+o.key()+"="+o.value());
                 }

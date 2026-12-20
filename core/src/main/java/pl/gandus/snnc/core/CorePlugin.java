@@ -38,6 +38,7 @@ public final class CorePlugin extends JavaPlugin implements Listener {
     private RpModule rp;
     private pl.gandus.snnc.music.MusicModule music;
     private pl.gandus.snnc.shops.ShopModule shops;
+    private pl.gandus.snnc.cars.CarModule cars;
     private AdminPanel adminPanel; private PlayerHud hud;
     @Override public void onEnable() {
         saveDefaultConfig();
@@ -67,6 +68,7 @@ public final class CorePlugin extends JavaPlugin implements Listener {
             catch(RuntimeException e){getLogger().log(Level.SEVERE,"Podziemie niedostępne.",e);}
         }
         try{music=new pl.gandus.snnc.music.MusicModule(this);}catch(RuntimeException ex){getLogger().log(Level.SEVERE,"Muzyka niedostępna.",ex);}
+        if(economy!=null)try{cars=new pl.gandus.snnc.cars.CarModule(this,economy);}catch(RuntimeException ex){getLogger().log(Level.SEVERE,"Pojazdy niedostępne.",ex);}
         if(economy!=null)try{shops=new pl.gandus.snnc.shops.ShopModule(this,economy,music);}catch(RuntimeException ex){getLogger().log(Level.SEVERE,"Sklepy niedostępne.",ex);}
         adminPanel=new AdminPanel(this);
         if(economy!=null)hud=new PlayerHud(this);
@@ -95,6 +97,7 @@ public final class CorePlugin extends JavaPlugin implements Listener {
         if (!sender.hasPermission(ADMIN)) throw new IllegalArgumentException("Nie masz uprawnień.");
     }
     @Override public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
+        if(Set.of("carshop","garaz","auto","caradmin").contains(cmd.getName()))return cars!=null&&cars.command(sender,cmd.getName(),args);
         if(Set.of("discshop","particles","stopdisc","shopadmin").contains(cmd.getName()))return shops!=null&&shops.command(sender,cmd.getName(),args);
         if(Set.of("music","musicadmin").contains(cmd.getName()))return music!=null&&music.command(sender,cmd.getName(),args);
         if(cmd.getName().equals("snncadmin"))return adminPanel.command(sender,args);
@@ -182,6 +185,7 @@ public final class CorePlugin extends JavaPlugin implements Listener {
         return true;
     }
     @Override public List<String> onTabComplete(CommandSender sender, Command cmd, String alias, String[] args) {
+        if(Set.of("carshop","garaz","auto","caradmin").contains(cmd.getName()))return cars==null?List.of():cars.complete(sender,cmd.getName(),args);
         if(Set.of("discshop","particles","stopdisc","shopadmin").contains(cmd.getName()))return shops==null?List.of():shops.complete(sender,cmd.getName(),args);
         if(Set.of("music","musicadmin").contains(cmd.getName()))return music==null?List.of():music.complete(sender,cmd.getName(),args);
         if(cmd.getName().equals("snncadmin"))return adminPanel.complete(sender,args);
@@ -207,7 +211,9 @@ public final class CorePlugin extends JavaPlugin implements Listener {
         String prefix = args[args.length - 1].toLowerCase(Locale.ROOT);
         return options.stream().filter(x -> x.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();
     }
-    @Override public void onDisable() { if(shops!=null)shops.disable(); if(music!=null)music.disable(); if(hud!=null)hud.disable(); if(rp!=null)rp.disable(); if(jobs!=null)jobs.disable(); if(restart!=null)restart.stop(); if(casino!=null)casino.disable(); if (bank != null) bank.disable(); if (creative != null) creative.disable(); if(worldedit!=null)worldedit.disable(); }
+    @Override public void onDisable() { if(cars!=null)cars.disable(); if(shops!=null)shops.disable(); if(music!=null)music.disable(); if(hud!=null)hud.disable(); if(rp!=null)rp.disable(); if(jobs!=null)jobs.disable(); if(restart!=null)restart.stop(); if(casino!=null)casino.disable(); if (bank != null) bank.disable(); if (creative != null) creative.disable(); if(worldedit!=null)worldedit.disable(); }
+    public void openCarShop(Player p){if(cars==null)throw new IllegalArgumentException("Salon niedostępny.");cars.openSalon(p);}
+    public void openVehicleAdmin(Player p){if(cars==null)throw new IllegalArgumentException("Pojazdy niedostępne.");cars.openAdmin(p);}
     public boolean creativeEnabled(){return creative!=null&&creative.running();}
     public boolean worldEditEnabled(){return worldedit!=null&&worldedit.running();}
     public String activity(Player p){
@@ -239,6 +245,13 @@ public final class CorePlugin extends JavaPlugin implements Listener {
             throw new IllegalStateException("Nie zastosowano ustawienia. Sprawdź log.",ex);
         }
     }
+    /** Update a complete particle order as a single atomic configuration write. */
+    public void setParticleOrder(List<String> keys){
+        if(keys.size()!=12||new HashSet<>(keys).size()!=keys.size()||keys.stream().anyMatch(k->!k.matches("[a-z_]+")))throw new IllegalArgumentException("Nieprawidłowa kolejność.");
+        Map<String,Object> before=new LinkedHashMap<>();
+        for(int i=0;i<keys.size();i++){String k="shops.particles."+keys.get(i)+".order";before.put(k,getConfig().get(k));getConfig().set(k,i+1);}
+        try{writeConfig();}catch(RuntimeException ex){before.forEach((k,v)->getConfig().set(k,v));throw ex;}
+    }
     public Option booleanOption(String key,String label,boolean def){return new Option(key,label,0,1,()->getConfig().getBoolean(key,def)?1:0,v->change(key,v==1));}
     public Option numberOption(String key,String label,int def,int min,int max){return new Option(key,label,min,max,()->Math.max(min,Math.min(max,getConfig().getInt(key,def))),v->change(key,v));}
     public List<Option> adminOptions(int category){
@@ -246,7 +259,7 @@ public final class CorePlugin extends JavaPlugin implements Listener {
         switch(category){
             case 0->{
                 list.add(booleanOption("modules.bank","Bankomaty",true));list.add(booleanOption("modules.casino","Kasyno",true));
-                list.add(booleanOption("modules.jobs","Prace legalne",true));list.add(booleanOption("modules.rp","Czarny rynek",true));list.add(booleanOption("modules.music","Muzyka NBS",true));list.add(booleanOption("modules.shops","Sklepy NPC",true));list.add(numberOption("shops.disc-price","Cena płyty NBS (PLN)",2000,2000,1000000));
+                list.add(booleanOption("modules.jobs","Prace legalne",true));list.add(booleanOption("modules.rp","Czarny rynek",true));list.add(booleanOption("modules.music","Muzyka NBS",true));list.add(booleanOption("modules.shops","Sklepy NPC",true));list.add(booleanOption("modules.cars","Pojazdy",true));list.add(numberOption("shops.disc-price","Cena płyty NBS (PLN)",2000,2000,1000000));
                 list.add(booleanOption("creative.enabled","Wypożyczalnia Creative",true));list.add(booleanOption("worldedit-rental.enabled","Wypożyczalnia WorldEdit",true));
             }
             case 1->{if(jobs!=null)list.addAll(jobs.adminOptions());}
@@ -269,6 +282,9 @@ public final class CorePlugin extends JavaPlugin implements Listener {
                 list.add(booleanOption("creative.enforce-survival","Wymuszaj Survival poza wynajmem",true));
             }
             case 6->{list.add(booleanOption("hud.sidebar","Scoreboard gracza",true));list.add(booleanOption("hud.tab","Nagłówek i stopka TAB",true));}
+            case 7->{if(shops!=null)list.addAll(shops.particleOptions());}
+            case 8->{if(cars!=null)list.addAll(cars.adminOptions());}
+            case 9->{if(shops!=null)list.addAll(shops.npcOptions());}
             default->{}
         }return list;
     }

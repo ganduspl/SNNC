@@ -109,3 +109,11 @@ tasks.register('shopTest', JavaExec) {
 }
 check.dependsOn shopTest
 test.dependsOn shopTest
+
+tasks.register('carTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'pl.gandus.snnc.cars.CarRulesTest'
+}
+check.dependsOn carTest
+test.dependsOn carTest

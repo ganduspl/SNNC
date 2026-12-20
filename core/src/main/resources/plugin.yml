@@ -6,6 +6,25 @@ author: ganduspl
 softdepend: [WorldEdit]
 description: Glowny plugin serwera SNNC - ekonomia i creative
 commands:
+  carshop:
+    description: Salon samochodowy
+    usage: /carshop
+    aliases: [salon, autoshop]
+    permission: snnc.cars.use
+  garaz:
+    description: Garaz pojazdow
+    usage: /garaz
+    aliases: [garage, samochody]
+    permission: snnc.cars.use
+  auto:
+    description: Sterowanie pojazdem i garaz
+    usage: /auto [park|horn|enter]
+    aliases: [car]
+    permission: snnc.cars.use
+  caradmin:
+    description: Administracja pojazdami
+    usage: /caradmin [list|park <gracz>]
+    permission: snnc.cars.admin
   discshop:
     description: Sklep z plytami NBS
     usage: /discshop
@@ -120,6 +139,10 @@ commands:
     usage: /rpadmin <zone|dealer|jail|exit|release|raid>
     permission: snnc.rp.admin
 permissions:
+  snnc.cars.use:
+    default: true
+  snnc.cars.admin:
+    default: op
   snnc.shop.use:
     default: true
   snnc.shop.admin:

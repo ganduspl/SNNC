@@ -29,7 +29,8 @@ public final class ShopModule implements Listener {
     enum Shop {
         MARKET("§5§lCzarny rynek",Villager.Profession.NITWIT),
         DISCS("§b§lSklep muzyczny",Villager.Profession.LIBRARIAN),
-        PARTICLES("§d§lSklep particles",Villager.Profession.CLERIC);
+        PARTICLES("§d§lSklep particles",Villager.Profession.CLERIC),
+        CARS("§b§lSalon samochodowy",Villager.Profession.ARMORER);
         final String title;final Villager.Profession profession;
         Shop(String title,Villager.Profession profession){this.title=title;this.profession=profession;}
     }
@@ -149,18 +150,45 @@ public final class ShopModule implements Listener {
         try{save();}catch(RuntimeException ex){discs.remove(id);economy.add(p,price);throw ex;}
         p.getInventory().setItem(slot,item(id,d));tell(p,"§aKupiono płytę za "+price+" PLN.");
     }
+    private String effectKey(Effect e){return "shops.particles."+e.name().toLowerCase(Locale.ROOT)+".";}
+    private int effectPrice(Effect e){return Math.max(0,Math.min(1000000,plugin.getConfig().getInt(effectKey(e)+"price",e.price)));}
+    private boolean effectEnabled(Effect e){return plugin.getConfig().getBoolean(effectKey(e)+"enabled",true);}
+    private int effectOrder(Effect e){return Math.max(1,Math.min(100,plugin.getConfig().getInt(effectKey(e)+"order",e.ordinal()+1)));}
+    private List<Effect> orderedEffects(){return Arrays.stream(Effect.values()).sorted(Comparator.comparingInt(this::effectOrder).thenComparingInt(Effect::ordinal)).toList();}
+    private int rank(Effect e){return orderedEffects().indexOf(e)+1;}
+    private void reorder(Effect e,int pos){
+        List<Effect> order=new ArrayList<>(orderedEffects());order.remove(e);order.add(pos-1,e);
+        ((pl.gandus.snnc.core.CorePlugin)plugin).setParticleOrder(order.stream().map(x->x.name().toLowerCase(Locale.ROOT)).toList());
+    }
+    private boolean npcEnabled(String id){return plugin.getConfig().getBoolean("shops.npc-enabled."+id,true);}
+    public List<pl.gandus.snnc.admin.Option> particleOptions(){
+        var core=(pl.gandus.snnc.core.CorePlugin)plugin;List<pl.gandus.snnc.admin.Option> result=new ArrayList<>();
+        for(Effect e:Effect.values()){
+            String k=effectKey(e);result.add(core.booleanOption(k+"enabled",e.title+" — dostępność",true));
+            result.add(core.numberOption(k+"price",e.title+" — cena PLN",e.price,0,1000000));
+            result.add(new pl.gandus.snnc.admin.Option(k+"order",e.title+" — pozycja w sklepie",1,Effect.values().length,()->rank(e),v->reorder(e,v)));
+        }
+        return result;
+    }
+    public List<pl.gandus.snnc.admin.Option> npcOptions(){
+        var core=(pl.gandus.snnc.core.CorePlugin)plugin;List<pl.gandus.snnc.admin.Option> result=new ArrayList<>();
+        anchors.forEach((id,a)->result.add(core.booleanOption("shops.npc-enabled."+id,"NPC "+id+" ("+a.type.name()+")",true)));return result;
+    }
     private void chooseEffect(Player p,Effect effect){
+        if(!effectEnabled(effect))throw new IllegalArgumentException("Efekt jest wyłączony.");
+        int price=effectPrice(effect);
         UUID id=p.getUniqueId();Set<Effect> set=owned.computeIfAbsent(id,k->EnumSet.noneOf(Effect.class));Effect before=active.get(id);
         boolean buy=!set.contains(effect);
-        if(buy){economy.remove(p,effect.price);set.add(effect);}
+        if(buy){if(price>0)economy.remove(p,price);set.add(effect);}
         if(!buy&&before==effect)active.remove(id);else active.put(id,effect);
-        try{save();}catch(RuntimeException ex){if(buy){set.remove(effect);economy.add(p,effect.price);}if(before==null)active.remove(id);else active.put(id,before);throw ex;}
+        try{save();}catch(RuntimeException ex){if(buy){set.remove(effect);if(price>0)economy.add(p,price);}if(before==null)active.remove(id);else active.put(id,before);throw ex;}
         tell(p,buy?"§aKupiono i włączono "+effect.title+"!":active.containsKey(id)?"§aWłączono "+effect.title:"§7Wyłączono efekt.");
     }
     private void off(Player p){Effect old=active.remove(p.getUniqueId());try{save();}catch(RuntimeException ex){if(old!=null)active.put(p.getUniqueId(),old);throw ex;}}
     private void open(Player p,Shop shop){
         if(!enabled()||!p.hasPermission(USE))throw new IllegalArgumentException("Sklep niedostępny.");
         if(shop==Shop.MARKET){p.performCommand("ep");return;}
+        if(shop==Shop.CARS){((pl.gandus.snnc.core.CorePlugin)plugin).openCarShop(p);return;}
         Menu m=new Menu(shop,p);draw(p,m);p.openInventory(m.inventory);
     }
     private void draw(Player p,Menu m){
@@ -182,9 +210,9 @@ public final class ShopModule implements Listener {
             inv.setItem(49,icon(Material.BOOK,"§fStrona "+(m.page+1)+"/"+(max+1),"§7Utworów: "+catalog.size(),"§7Użycie: PPM w powietrze"));
         }else{
             Set<Effect> set=owned.getOrDefault(p.getUniqueId(),Set.of());int i=0;
-            for(Effect effect:Effect.values()){
+            for(Effect effect:orderedEffects().stream().filter(this::effectEnabled).toList()){
                 int slot=SLOTS[i++];m.items.put(slot,effect.name());boolean purchased=set.contains(effect),on=active.get(p.getUniqueId())==effect;
-                inv.setItem(slot,icon(effect.icon,(on?"§a§l":"§d§l")+effect.title,on?"§aAKTYWNY":purchased?"§aPOSIADASZ":"§a"+effect.price+" PLN",on?"§eLPM — wyłącz":purchased?"§eLPM — włącz":"§eLPM — kup i włącz","§7Efekt wyłącznie kosmetyczny"));
+                inv.setItem(slot,icon(effect.icon,(on?"§a§l":"§d§l")+effect.title,on?"§aAKTYWNY":purchased?"§aPOSIADASZ":"§a"+effectPrice(effect)+" PLN",on?"§eLPM — wyłącz":purchased?"§eLPM — włącz":"§eLPM — kup i włącz","§7Efekt wyłącznie kosmetyczny"));
             }
             inv.setItem(49,icon(Material.BARRIER,"§cWyłącz particles","§7Nie tracisz zakupionych efektów"));
         }
@@ -248,7 +276,7 @@ public final class ShopModule implements Listener {
         if(tagged(e.getHand()==EquipmentSlot.HAND?p.getInventory().getItemInMainHand():p.getInventory().getItemInOffHand())&&(ent instanceof ItemFrame||ent instanceof ArmorStand))e.setCancelled(true);
         String id=ent.getPersistentDataContainer().get(npcKey,PersistentDataType.STRING);if(id==null)return;
         e.setCancelled(true);Anchor a=anchors.get(id);
-        if(e.getHand()!=EquipmentSlot.HAND||a==null||!ent.equals(npcs.get(id))||p.getLocation().distanceSquared(ent.getLocation())>25)return;
+        if(e.getHand()!=EquipmentSlot.HAND||a==null||!npcEnabled(id)||!ent.equals(npcs.get(id))||p.getLocation().distanceSquared(ent.getLocation())>25)return;
         long now=System.nanoTime();Long last=npcClicks.put(p.getUniqueId(),now);if(last!=null&&now-last<350_000_000L)return;
         try{open(p,a.type);}catch(RuntimeException ex){tell(p,"§c"+ex.getMessage());}
     }
@@ -259,7 +287,7 @@ public final class ShopModule implements Listener {
     private void refreshNpcs(){
         for(var entry:anchors.entrySet()){
             String id=entry.getKey();Anchor a=entry.getValue();Location l=a.location();
-            if(!enabled()||l==null||!l.getWorld().isChunkLoaded(l.getBlockX()>>4,l.getBlockZ()>>4)){removeNpc(id);continue;}
+            if(!enabled()||!npcEnabled(id)||l==null||!l.getWorld().isChunkLoaded(l.getBlockX()>>4,l.getBlockZ()>>4)){removeNpc(id);continue;}
             Villager v=npcs.get(id);if(v!=null&&v.isValid())continue;removeNpc(id);
             Villager created=l.getWorld().spawn(l,Villager.class,n->{n.setPersistent(false);n.setRemoveWhenFarAway(false);n.setAI(false);n.setGravity(false);n.setInvulnerable(true);n.setSilent(true);n.setCollidable(false);n.setProfession(a.type.profession);n.setCustomName(a.type.title);n.setCustomNameVisible(true);n.getPersistentDataContainer().set(npcKey,PersistentDataType.STRING,id);});
             npcs.put(id,created);
@@ -270,7 +298,7 @@ public final class ShopModule implements Listener {
         for(Player p:Bukkit.getOnlinePlayers()){
             if(clock%20==5)sanitize(p);
             if(!enabled()||p.isDead()||p.getGameMode()==GameMode.SPECTATOR||!p.hasPermission(USE))continue;
-            Effect effect=active.get(p.getUniqueId());if(effect==null)continue;
+            Effect effect=active.get(p.getUniqueId());if(effect==null||!effectEnabled(effect))continue;
             double angle=clock*.12;Location l=p.getLocation();
             for(int i=0;i<3;i++){double a=angle+i*Math.PI*2/3;l.getWorld().spawnParticle(effect.particle,l.clone().add(Math.cos(a)*.75,.65+.35*Math.sin(a),Math.sin(a)*.75),1,0,0,0,0);}
         }
@@ -303,7 +331,7 @@ public final class ShopModule implements Listener {
     public List<String> complete(CommandSender sender,String cmd,String[] a){
         if(a.length==0)return List.of();List<String> choices=List.of();
         if(cmd.equals("shopadmin")&&sender.hasPermission(ADMIN)){
-            if(a.length==1)choices=List.of("npc","remove","list");if(a.length==2&&a[0].equals("npc"))choices=List.of("market","discs","particles");if(a.length==2&&a[0].equals("remove"))choices=new ArrayList<>(anchors.keySet());
+            if(a.length==1)choices=List.of("npc","remove","list");if(a.length==2&&a[0].equals("npc"))choices=List.of("market","discs","particles","cars");if(a.length==2&&a[0].equals("remove"))choices=new ArrayList<>(anchors.keySet());
         }else if(cmd.equals("particles")&&a.length==1)choices=List.of("off");
         return choices.stream().filter(s->s.startsWith(a[a.length-1].toLowerCase(Locale.ROOT))).toList();
     }

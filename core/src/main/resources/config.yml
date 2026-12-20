@@ -33,6 +33,7 @@ worldedit-rental:
 
 # Centralny panel administracyjny /snncadmin.
 modules:
+  cars: true
   shops: true
   music: true
   bank: true
@@ -76,3 +77,12 @@ hud:
 
 shops:
   disc-price: 2000
+
+cars:
+  salon-enabled: true
+  fuel-price: 8
+  repair-price: 12
+  consumption: 16
+  max-owned: 8
+  max-active: 16
+  park-timeout: 120
