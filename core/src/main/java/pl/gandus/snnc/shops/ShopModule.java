@@ -119,7 +119,7 @@ public final class ShopModule implements Listener {
         ItemStack st=new ItemStack(m);ItemMeta meta=st.getItemMeta();meta.setDisplayName(name);meta.setLore(Arrays.asList(lore));meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);st.setItemMeta(meta);return st;
     }
     private ItemStack item(UUID id,Disc d){
-        ItemStack st=icon(discMaterial(d.track()),"§b§l"+(music==null?d.track():music.trackTitle(d.track())),"§7Płyta NBS","§aPozostało odtworzeń: §f"+d.uses()+"/"+USES,"§7PPM w powietrze — odtwórz","§7Zasięg: 24 bloki | /stopdisc","§8Przypisana do właściciela");
+        ItemStack st=icon(discMaterial(d.track()),"§b§l"+(music==null?d.track():music.trackTitle(d.track())),"§7Płyta NBS","§aPozostało odtworzeń: §f"+d.uses()+"/"+USES,"§7PPM w powietrze — odtwórz","§7Dźwięk podąża za Tobą | 24 bloki","§7/stopdisc","§8Przypisana do właściciela");
         ItemMeta meta=st.getItemMeta();meta.getPersistentDataContainer().set(discKey,PersistentDataType.STRING,id.toString());st.setItemMeta(meta);return st;
     }
     private boolean tagged(ItemStack st){return st!=null&&st.hasItemMeta()&&st.getItemMeta().getPersistentDataContainer().has(discKey);}

@@ -37,6 +37,12 @@ public final class CarModule implements Listener {
     private final CorePlugin plugin;private final Economy economy;private final File file;private final NamespacedKey entityKey;
     private final Map<UUID,Car> cars=new LinkedHashMap<>();
     private final Map<UUID,Ride> rides=new HashMap<>();
+    private final Map<UUID,FuelBill> bills=new HashMap<>();
+    private static final double SEAT_DROP=.20;
+    public record FuelBill(String station,UUID car,double liters,int amount,boolean caught,boolean jailPending){}
+    public record FuelVehicle(UUID id,Location location,double liters,int capacity,boolean stopped,boolean occupied,String fuelType){}
+    public record FuelResult(double liters,double tank,int amount){}
+    private Location chassis(Ride r){return r.horse.getLocation().add(0,SEAT_DROP,0);}
     private final Map<UUID,Long> clicks=new HashMap<>();
     private final BukkitTask ticker;private int clock;private boolean dirty,spawning;
     private enum Page{SHOP,GARAGE,ADMIN,TUNE}
@@ -81,15 +87,65 @@ public final class CarModule implements Listener {
                 c.color=Math.max(-1,Math.min(COLORS.length-1,y.getInt(k+"color",-1)));c.exhaust=Math.max(0,Math.min(3,y.getInt(k+"exhaust")));c.engine=Math.max(0,Math.min(3,y.getInt(k+"engine")));c.spoiler=y.getBoolean(k+"spoiler");c.neon=y.getBoolean(k+"neon");cars.put(uuid,c);
             }
             if(cars.size()>CAP)throw new IOException("Limit pojazdów przekroczony.");
+            var debts=y.getConfigurationSection("fuel-bills");
+            if(debts!=null)for(String owner:debts.getKeys(false)){
+                UUID uid=UUID.fromString(owner);String k="fuel-bills."+owner+".",station=y.getString(k+"station");
+                UUID car=UUID.fromString(y.getString(k+"car"));double liters=y.getDouble(k+"liters");int amount=y.getInt(k+"amount");
+                if(station==null||!station.matches("[a-z0-9_-]{1,24}")||!Double.isFinite(liters)||liters<0||amount<0||cars.get(car)==null||!cars.get(car).owner.equals(uid))throw new IOException("Nieprawidłowy rachunek paliwa");
+                bills.put(uid,new FuelBill(station,car,liters,amount,y.getBoolean(k+"caught"),y.getBoolean(k+"jail-pending")));
+            }
         }catch(Exception ex){throw new IllegalStateException("Nie odczytano vehicles.yml; plik pozostawiono.",ex);}
     }
     private void save(){
         YamlConfiguration y=new YamlConfiguration();
         cars.forEach((id,c)->{String k="cars."+id+".";y.set(k+"owner",c.owner.toString());y.set(k+"owner-name",c.ownerName);y.set(k+"model",c.model.name());y.set(k+"fuel",c.fuel);y.set(k+"condition",c.condition);y.set(k+"color",c.color);y.set(k+"exhaust",c.exhaust);y.set(k+"engine",c.engine);y.set(k+"spoiler",c.spoiler);y.set(k+"neon",c.neon);});
+        bills.forEach((id,b)->{String k="fuel-bills."+id+".";y.set(k+"station",b.station);y.set(k+"car",b.car.toString());y.set(k+"liters",b.liters);y.set(k+"amount",b.amount);y.set(k+"caught",b.caught);y.set(k+"jail-pending",b.jailPending);});
         Path tmp=file.toPath().resolveSibling("vehicles.yml.tmp");
         try{Files.createDirectories(file.toPath().getParent());y.save(tmp.toFile());try{Files.move(tmp,file.toPath(),StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);}catch(AtomicMoveNotSupportedException ex){Files.move(tmp,file.toPath(),StandardCopyOption.REPLACE_EXISTING);}dirty=false;}
         catch(IOException ex){throw new IllegalStateException("Nie zapisano pojazdów.",ex);}
     }
+    public FuelBill fuelBill(UUID player){return bills.get(player);}
+    public boolean stationHasBills(String id){return bills.values().stream().anyMatch(b->b.station.equals(id));}
+    public FuelVehicle fuelVehicle(Player p){
+        Ride r=rides.get(p.getUniqueId());
+        if(r==null||r.horse==null||!r.horse.isValid())return null;
+        return new FuelVehicle(r.car.id,chassis(r),r.car.fuel,r.car.model.tank,Math.abs(r.kmh)<.1&&Math.abs(r.vertical)<.01,!r.horse.getPassengers().isEmpty(),FuelRules.diesel(r.car.model)?"Diesel":"Pb 95 / Pb 98");
+    }
+    public FuelResult dispense(Player p,String station,Location pump,FuelRules.Grade grade,int price,double radius){
+        requireUse(p);Ride r=rides.get(p.getUniqueId());FuelVehicle v=fuelVehicle(p);
+        if(v==null||r==null||!v.stopped||v.occupied||v.location.getWorld()!=pump.getWorld()||v.location.distanceSquared(pump)>radius*radius)throw new IllegalArgumentException("Zaparkuj swoje auto obok dystrybutora i wysiądź.");
+        if(!FuelRules.compatible(r.car.model,grade))throw new IllegalArgumentException("To auto wymaga "+v.fuelType+".");
+        FuelBill old=bills.get(p.getUniqueId());
+        if(old!=null&&(old.caught||!old.station.equals(station)||!old.car.equals(r.car.id)))throw new IllegalArgumentException("Najpierw opłać poprzedni rachunek.");
+        double liters=FuelRules.amount(r.car.fuel,r.car.model.tank);if(liters<.000001)throw new IllegalArgumentException("Bak jest pełny.");
+        int charge=FuelRules.cost(liters,price);int total=Math.addExact(old==null?0:old.amount,charge);
+        FuelBill next=new FuelBill(station,r.car.id,(old==null?0:old.liters)+liters,total,false,false);
+        double original=r.car.fuel;r.car.fuel=Math.min(r.car.model.tank,original+liters);bills.put(p.getUniqueId(),next);
+        try{save();}catch(RuntimeException ex){r.car.fuel=original;restoreBill(p.getUniqueId(),old);throw ex;}
+        r.parkedTicks=0;
+        return new FuelResult(liters,r.car.fuel,total);
+    }
+    private void restoreBill(UUID id,FuelBill old){if(old==null)bills.remove(id);else bills.put(id,old);}
+    public FuelBill departFuel(UUID id,boolean detected,int fine,boolean jail){
+        FuelBill old=bills.get(id);if(old==null||old.caught)return old;
+        FuelBill next=detected?new FuelBill(old.station,old.car,old.liters,FuelRules.penalty(old.amount,fine),true,jail):null;
+        restoreBill(id,next);try{save();}catch(RuntimeException ex){restoreBill(id,old);throw ex;}return next;
+    }
+    public int payFuel(Player p,boolean partial){
+        UUID id=p.getUniqueId();FuelBill old=bills.get(id);if(old==null)return 0;
+        int available=Math.max(0,economy.balance(p));if(!partial&&available<old.amount)throw new IllegalArgumentException("Brakuje "+(old.amount-available)+" PLN na zapłatę.");
+        int paid=Math.min(available,old.amount);
+        if(paid>0)economy.remove(p,paid);
+        int left=old.amount-paid;FuelBill next=left==0&&!old.jailPending?null:new FuelBill(old.station,old.car,old.liters,left,old.caught,old.jailPending);
+        restoreBill(id,next);try{save();}catch(RuntimeException ex){restoreBill(id,old);if(paid>0)economy.add(p,paid);throw ex;}
+        return paid;
+    }
+    public void finishFuelJail(UUID id){
+        FuelBill old=bills.get(id);if(old==null||!old.jailPending)return;
+        restoreBill(id,old.amount==0?null:new FuelBill(old.station,old.car,old.liters,old.amount,old.caught,false));
+        try{save();}catch(RuntimeException ex){restoreBill(id,old);throw ex;}
+    }
+    public void parkForFuelArrest(Player p){park(p.getUniqueId(),false);}
     private void safeSave(){try{save();}catch(RuntimeException ex){dirty=true;plugin.getLogger().warning(ex.toString());}}
     private void requireUse(Player p){if(!enabled()||!p.hasPermission(USE))throw new IllegalArgumentException("Pojazdy są niedostępne.");}
     private void requireOwner(Player p,Car c){if(c==null||!c.owner.equals(p.getUniqueId()))throw new IllegalArgumentException("To nie jest Twój samochód.");}
@@ -104,7 +160,7 @@ public final class CarModule implements Listener {
         p.playSound(p.getLocation(),Sound.ENTITY_PLAYER_LEVELUP,.5f,1.3f);
     }
     private void service(Player p,Car c,boolean repair){
-        requireUse(p);requireOwner(p,c);if(active(c)!=null)throw new IllegalArgumentException("Najpierw zaparkuj samochód w garażu.");
+        requireUse(p);requireOwner(p,c);if(!repair)throw new IllegalArgumentException("Tankowanie tylko na stacji paliw.");if(active(c)!=null)throw new IllegalArgumentException("Najpierw zaparkuj samochód w garażu.");
         double old=repair?c.condition:c.fuel;int amount=repair?cost(100-c.condition,cfg("repair-price",12,0,100000)):cost(c.model.tank-c.fuel,cfg("fuel-price",8,0,100000));
         if((repair?100:c.model.tank)-old<.0001){tell(p,"§7Nie wymaga obsługi.");return;}
         if(amount>0)economy.remove(p,amount);if(repair)c.condition=100;else c.fuel=c.model.tank;
@@ -144,7 +200,7 @@ public final class CarModule implements Listener {
     }
     private boolean otherCar(Location l,Ride self,Model m){
         for(Ride r:rides.values())if(r!=self&&r.horse!=null&&r.horse.isValid()&&r.horse.getWorld()==l.getWorld()){
-            Location at=r.horse.getLocation();Model n=r.car.model;
+            Location at=chassis(r);Model n=r.car.model;
             if(l.getY()+m.height<=at.getY()||at.getY()+n.height<=l.getY())continue;
             if(rectanglesOverlap(l.getX(),l.getZ(),l.getYaw(),m.width+.1,m.length+.1,at.getX(),at.getZ(),at.getYaw(),n.width+.1,n.length+.1))return true;
         }
@@ -228,7 +284,7 @@ public final class CarModule implements Listener {
         updateModel(r,true);
     }
     private void updateModel(Ride r,boolean force){
-        Location l=r.horse.getLocation();Location old=r.visual;
+        Location l=chassis(r);Location old=r.visual;
         if(!force&&old!=null&&old.getWorld().equals(l.getWorld())&&old.distanceSquared(l)<.000001&&Math.abs(old.getYaw()-l.getYaw())<.05)return;
         boolean turn=force||old==null||Math.abs(old.getYaw()-l.getYaw())>.05;
         Quaternionf q=new Quaternionf().rotateY((float)-Math.toRadians(l.getYaw()));Location anchor=l.clone();anchor.setYaw(0);anchor.setPitch(0);
@@ -249,14 +305,14 @@ public final class CarModule implements Listener {
             throw new IllegalArgumentException("Masz już przywołane auto. /auto park");
         }
         if(rides.size()>=cfg("max-active",16,1,ACTIVE_CAP))throw new IllegalArgumentException("Limit aktywnych samochodów.");
-        if(!canDrive(c.fuel,c.condition))throw new IllegalArgumentException("Najpierw zatankuj lub napraw pojazd.");
+        if(c.condition<=.0001)throw new IllegalArgumentException("Najpierw napraw pojazd.");
         Location l=spawnPoint(p,c.model);Ride r=new Ride(c);
         spawning=true;try{
-            r.horse=l.getWorld().spawn(l,ArmorStand.class,h->{
+            r.horse=l.getWorld().spawn(l.clone().subtract(0,SEAT_DROP,0),ArmorStand.class,h->{
                 mark(h,c);h.setSmall(true);h.setVisible(false);h.setBasePlate(false);h.setArms(false);h.setGravity(false);h.setSilent(true);h.setCollidable(false);
             });
             r.yaw=l.getYaw();
-            r.last=r.horse.getLocation();buildModel(r);rides.put(c.owner,r);
+            r.last=chassis(r);buildModel(r);rides.put(c.owner,r);
             tell(p,"§aSamochód przywołany. Kliknij PPM lub wpisz /auto enter, aby wsiąść.");
         }catch(RuntimeException ex){rides.remove(c.owner);destroy(r);throw ex;}finally{spawning=false;}
     }
@@ -264,11 +320,12 @@ public final class CarModule implements Listener {
         requireUse(p);requireOwner(p,r.car);
         if(p.isInsideVehicle()||p.isDead()||p.getGameMode()==GameMode.SPECTATOR||p.getScoreboardTags().contains("snnc_job_active")||p.getScoreboardTags().contains("snnc_rp_active")||!r.horse.isValid()||r.horse.getWorld()!=p.getWorld()||r.horse.getLocation().distanceSquared(p.getLocation())>25)throw new IllegalArgumentException("Podejdź do swojego samochodu.");
         if(!r.horse.getPassengers().isEmpty())throw new IllegalArgumentException("Pojazd jest zajęty.");
-        if(!canDrive(r.car.fuel,r.car.condition))throw new IllegalArgumentException("Brak paliwa lub awaria. /auto park");
+        if(r.car.condition<=.0001)throw new IllegalArgumentException("Awaria. /auto park");
+        if(r.car.fuel<=.0001)tell(p,"§eBrak paliwa — zatankuj na stacji.");
         SteeringInput input=new SteeringInput();
         try{input.install(p);}catch(Exception ex){input.close();plugin.getLogger().warning("Sterowanie: "+ex);throw new IllegalArgumentException("Nie udało się podłączyć sterowania samochodu.");}
         if(!r.horse.addPassenger(p)){input.close();throw new IllegalArgumentException("Nie można wsiąść.");}
-        r.input=input;r.parkedTicks=0;r.driving=true;r.last=r.horse.getLocation();tell(p,"§7W — gaz, S — hamulec/cofanie, A/D — skręt, spacja — ręczny, Shift — wysiądź.");
+        r.input=input;r.parkedTicks=0;r.driving=true;r.last=chassis(r);tell(p,"§7W — gaz, S — hamulec/cofanie, A/D — skręt, spacja — ręczny, Shift — wysiądź.");
         p.playSound(p.getLocation(),Sound.BLOCK_PISTON_EXTEND,.4f,.55f);
     }
     private void destroy(Ride r){
@@ -289,7 +346,7 @@ public final class CarModule implements Listener {
         for(Ride r:new ArrayList<>(rides.values()))try{
             Player p=Bukkit.getPlayer(r.car.owner);
             if(!enabled()||p==null||!p.isOnline()||!p.hasPermission(USE)||p.isDead()||r.horse==null||!r.horse.isValid()||p.getGameMode()==GameMode.SPECTATOR||p.getScoreboardTags().contains("snnc_job_active")||p.getScoreboardTags().contains("snnc_rp_active")){park(r.car.owner,false);continue;}
-            Location l=r.horse.getLocation();
+            Location l=chassis(r);
             if(!loaded(l)||l.getWorld()!=p.getWorld()||l.distanceSquared(p.getLocation())>192*192||l.getBlock().isLiquid()||!l.getWorld().getWorldBorder().isInside(l)||l.getY()<l.getWorld().getMinHeight()+1){park(r.car.owner,true);continue;}
             for(Entity passenger:new ArrayList<>(r.horse.getPassengers()))if(!passenger.equals(p))r.horse.removePassenger(passenger);
             boolean driver=r.horse.getPassengers().contains(p);
@@ -335,7 +392,8 @@ public final class CarModule implements Listener {
             if(distance>.0001&&driver){r.car.fuel=fuel(r.car.fuel,distance*(Math.abs(keys.forward())>.05?1:.15),cfg("consumption",16,1,200));dirty=true;}
             if(!loaded(next)||!next.getWorld().getWorldBorder().isInside(next)||next.getY()<next.getWorld().getMinHeight()+1){park(r.car.owner,true);continue;}
             next.setYaw((float)r.yaw);
-            if(!next.equals(r.horse.getLocation())){r.moving=true;boolean success;try{success=r.horse.teleport(next,TeleportFlag.EntityState.RETAIN_PASSENGERS);}finally{r.moving=false;}if(!success){park(r.car.owner,true);continue;}}
+            Location seat=next.clone().subtract(0,SEAT_DROP,0);
+            if(!seat.equals(r.horse.getLocation())){r.moving=true;boolean success;try{success=r.horse.teleport(seat,TeleportFlag.EntityState.RETAIN_PASSENGERS);}finally{r.moving=false;}if(!success){park(r.car.owner,true);continue;}}
             r.last=next;updateModel(r,false);
             if(clock%5==0&&driver)p.sendActionBar(LegacyComponentSerializer.legacySection().deserialize("§b§l"+Math.round(Math.abs(r.kmh))+" km/h §8| §e⛽ "+String.format(Locale.ROOT,"%.1f",r.car.fuel)+" L §8| §aStan "+Math.round(r.car.condition)+"% §8| §7"+(keys.brake()?"HAMULEC":r.kmh<-.15?"R":Math.abs(keys.forward())>.05?"D":"N")));
             if(clock%10==0&&Math.abs(r.kmh)>1)next.getWorld().playSound(next,Sound.BLOCK_PISTON_CONTRACT,Math.min(.5f,.12f+(float)Math.abs(r.kmh)/300),(float)Math.min(1.7,.50+Math.abs(r.kmh)/100));
@@ -415,8 +473,8 @@ public final class CarModule implements Listener {
                     m.type==Page.ADMIN?"§7Właściciel: "+c.ownerName:"§7Właściciel: Ty",
                     "§ePaliwo: "+String.format(Locale.ROOT,"%.1f",c.fuel)+"/"+c.model.tank+" L","§aStan: "+Math.round(c.condition)+"%",
                     active(c)==null?"§7W garażu":"§bNa mapie",m.type==Page.ADMIN?"§eLPM — zaparkuj | Shift+LPM — serwis":"§eLPM — przywołaj | Shift+LPM — tuning",
-                    m.type==Page.ADMIN?"§7Serwis bez opłaty (admin)":"§ePPM — zatankuj | Shift+PPM — napraw",
-                    m.type==Page.GARAGE?"§7Tankowanie: "+cost(c.model.tank-c.fuel,cfg("fuel-price",8,0,100000))+" PLN | naprawa: "+cost(100-c.condition,cfg("repair-price",12,0,100000))+" PLN":"§8"+c.id));
+                    m.type==Page.ADMIN?"§7Serwis bez opłaty (admin)":"§eShift+PPM — napraw | tankowanie na stacji",
+                    m.type==Page.GARAGE?"§7"+(FuelRules.diesel(c.model)?"Diesel":"Pb 95 / Pb 98")+" | Naprawa: "+cost(100-c.condition,cfg("repair-price",12,0,100000))+" PLN":"§8"+c.id));
             }
             if(m.page>0)i.setItem(45,icon(Material.ARROW,"§bPoprzednia strona"));if(m.page<max)i.setItem(53,icon(Material.ARROW,"§bNastępna strona"));
             i.setItem(49,icon(m.type==Page.ADMIN?Material.PAPER:Material.BARRIER,m.type==Page.ADMIN?"§7Strona "+(m.page+1)+"/"+(max+1):"§cZaparkuj aktywny samochód"));
@@ -478,7 +536,7 @@ public final class CarModule implements Listener {
     @EventHandler public void entities(EntitiesLoadEvent e){for(Entity ent:e.getEntities())if(ent.getPersistentDataContainer().has(entityKey)&&byEntity(ent)==null)ent.remove();}
     public List<Option> adminOptions(){
         List<Option> out=new ArrayList<>();out.add(plugin.booleanOption("cars.salon-enabled","Salon — otwarty",true));
-        out.add(plugin.numberOption("cars.fuel-price","Cena paliwa PLN/L",8,0,100000));out.add(plugin.numberOption("cars.repair-price","Naprawa PLN/%",12,0,100000));
+        out.add(plugin.numberOption("cars.repair-price","Naprawa PLN/%",12,0,100000));
         out.add(plugin.numberOption("cars.paint-price","Lakier — PLN",350,0,1000000));out.add(plugin.numberOption("cars.exhaust-price","Wydech — PLN",750,0,1000000));out.add(plugin.numberOption("cars.engine-price","Silnik — PLN / poziom",3500,0,1000000));out.add(plugin.numberOption("cars.spoiler-price","Spoiler — PLN",800,0,1000000));out.add(plugin.numberOption("cars.neon-price","Neon — PLN",1000,0,1000000));
         out.add(plugin.numberOption("cars.consumption","Litry / 1000 bloków",16,1,200));out.add(plugin.numberOption("cars.max-owned","Limit aut na gracza",8,1,28));
         out.add(plugin.numberOption("cars.max-active","Limit aktywnych aut",16,1,ACTIVE_CAP));out.add(plugin.numberOption("cars.park-timeout","Auto powraca do garażu po (s)",120,10,1800));

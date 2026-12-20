@@ -121,3 +121,11 @@ test.dependsOn carTest
 dependencies {
     compileOnly 'io.netty:netty-transport:4.1.82.Final'
 }
+
+tasks.register('fuelTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'pl.gandus.snnc.cars.FuelRulesTest'
+}
+check.dependsOn fuelTest
+test.dependsOn fuelTest

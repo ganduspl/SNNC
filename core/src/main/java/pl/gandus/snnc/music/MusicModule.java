@@ -143,7 +143,7 @@ public final class MusicModule implements Listener {
         }
         var iter=discPlayers.entrySet().iterator();
         while(iter.hasNext()){
-            Speaker s=iter.next().getValue();Track t=tracks.get(s.current());Location origin=s.location();
+            var entry=iter.next();Speaker s=entry.getValue();Player owner=Bukkit.getPlayer(entry.getKey());Track t=tracks.get(s.current());Location origin=owner==null||!owner.isOnline()||owner.isDead()?null:owner.getEyeLocation();
             if(t==null||origin==null||s.elapsed>=t.song.durationTicks()){iter.remove();continue;}
             playTick(s,origin,t);
         }

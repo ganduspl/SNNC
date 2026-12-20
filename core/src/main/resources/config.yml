@@ -64,6 +64,7 @@ casino:
 rp:
   jail-enabled: true
   jail-seconds: 60
+  jail-radius: 5
   jail-fine: 80
   raid-base: 4
   raid-step: 2
@@ -91,3 +92,17 @@ cars:
   engine-price: 3500
   spoiler-price: 800
   neon-price: 1000
+
+
+fuel:
+  enabled: true
+  prices:
+    pb95: 8
+    pb98: 10
+    diesel: 9
+  detection: 50
+  fine: 250
+  jail-enabled: true
+  jail-seconds: 120
+  pump-distance: 5
+  litre-ticks: 20

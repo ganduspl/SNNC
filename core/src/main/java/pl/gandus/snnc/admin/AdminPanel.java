@@ -12,9 +12,9 @@ import java.util.*;
 
 public final class AdminPanel implements Listener {
     public static final String PERMISSION="snnc.admin.settings";
-    private static final String[] GROUPS={"Moduły","Prace legalne","Czarny rynek — zarobki i sklep","Czarny rynek — ustawienia","Kasyno","Wypożyczalnie","HUD i TAB","Particles","Salon i pojazdy","NPC sklepów"};
-    private static final Material[] ICONS={Material.REDSTONE,Material.IRON_PICKAXE,Material.EMERALD,Material.CLOCK,Material.GOLD_INGOT,Material.DIAMOND_AXE,Material.MAP,Material.NETHER_STAR,Material.MINECART,Material.VILLAGER_SPAWN_EGG};
-    private static final int[] GROUP_SLOTS={19,20,21,22,23,24,25,29,31,33};
+    private static final String[] GROUPS={"Moduły","Prace legalne","Czarny rynek — zarobki i sklep","Czarny rynek — ustawienia","Kasyno","Wypożyczalnie","HUD i TAB","Particles","Salon i pojazdy","NPC sklepów","Stacje paliw"};
+    private static final Material[] ICONS={Material.REDSTONE,Material.IRON_PICKAXE,Material.EMERALD,Material.CLOCK,Material.GOLD_INGOT,Material.DIAMOND_AXE,Material.MAP,Material.NETHER_STAR,Material.MINECART,Material.VILLAGER_SPAWN_EGG,Material.LAVA_BUCKET};
+    private static final int[] GROUP_SLOTS={19,20,21,22,23,24,25,29,31,33,34};
     private static final int[] SLOTS={10,11,12,13,14,15,16,19,20,21,22,23,24,25,28,29,30,31,32,33,34,37,38,39,40,41,42,43};
     private final CorePlugin core;
     private static final class Menu implements InventoryHolder {

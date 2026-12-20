@@ -338,6 +338,15 @@ public final class RpModule implements Listener {
         tell(p,"§aOdebrano: §f"+name(output)+(output==Kind.BATCH?" §7— przenieś do przetwornika.":""));
         if(output!=Kind.BATCH){f.completed++;if(jailEnabled()&&rng.nextInt(100)<raidChance(f.completed))arrest(p);}
     }
+    /** Fuel offences share the prison, but do not confiscate unrelated inventory. */
+    public boolean arrestFuel(Player p,int seconds){
+        if(!jailEnabled()||jail==null||exit==null||jail.location()==null||exit.location()==null||p.isDead())return false;
+        if(jailed(p))return true;
+        if(p.isInsideVehicle())p.leaveVehicle();
+        stop(p,false);p.getPersistentDataContainer().set(jailKey,PersistentDataType.LONG,System.currentTimeMillis()+Math.max(5,Math.min(3600,seconds))*1000L);
+        setMode(p);tp(p,jail);p.sendTitle("§c§lZATRZYMANIE","§fOdjazd bez zapłaty | "+seconds+" s",5,50,10);p.playSound(p.getLocation(),Sound.ENTITY_IRON_GOLEM_HURT,.6f,.7f);return true;
+    }
+    private int jailRadius(){return cfg("jail-radius",5,3,32);}
     private void arrest(Player p){
         if(!jailEnabled())throw new IllegalArgumentException("Areszt jest wyłączony.");
         if(jail==null||jail.location()==null)return;
@@ -611,7 +620,7 @@ public final class RpModule implements Listener {
     @EventHandler public void respawn(PlayerRespawnEvent e){if(jailed(e.getPlayer())&&jail!=null&&jail.location()!=null)e.setRespawnLocation(jail.location());}
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void movement(PlayerMoveEvent e){
         if(!jailed(e.getPlayer())||internalTeleport.contains(e.getPlayer().getUniqueId())||e.getTo()==null)return;
-        if(jail!=null&&!jail.near(e.getTo(),5))e.setCancelled(true);
+        if(jail!=null&&!jail.near(e.getTo(),jailRadius()))e.setCancelled(true);
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void teleport(PlayerTeleportEvent e){
         if(jailed(e.getPlayer())&&!internalTeleport.contains(e.getPlayer().getUniqueId()))e.setCancelled(true);
@@ -648,7 +657,7 @@ public final class RpModule implements Listener {
                 Long deadline=p.getPersistentDataContainer().get(blueberryKey,PersistentDataType.LONG);
                 if(deadline!=null&&now>=deadline&&!p.isDead()){p.getPersistentDataContainer().remove(blueberryKey);p.setHealth(0);continue;}
                 sanitize(p);
-                if(jailed(p)){if(!jailEnabled()||jailUntil(p)<=now||jail==null||jail.location()==null){release(p);continue;}if(p.getGameMode()!=GameMode.ADVENTURE)setMode(p);if(!jail.near(p.getLocation(),5))tp(p,jail);p.sendActionBar(COLORS.deserialize("§cAreszt §8| §f"+((jailUntil(p)-now+999)/1000)+" s"));continue;}
+                if(jailed(p)){if(!jailEnabled()||jailUntil(p)<=now||jail==null||jail.location()==null){release(p);continue;}if(p.getGameMode()!=GameMode.ADVENTURE)setMode(p);if(!jail.near(p.getLocation(),jailRadius()))tp(p,jail);p.sendActionBar(COLORS.deserialize("§cAreszt §8| §f"+((jailUntil(p)-now+999)/1000)+" s"));continue;}
                 Factory f=factories.get(p.getUniqueId());if(f==null)continue;
                 if(!enabled()||!jobEnabled(f.job)){stop(p,true);continue;}
                 if(p.getGameMode()!=GameMode.SURVIVAL||p.isDead()){stop(p,true);continue;}
@@ -671,7 +680,7 @@ public final class RpModule implements Listener {
     }
     private boolean enabled(){return plugin.getConfig().getBoolean("modules.rp",true);}
     private boolean jobEnabled(Job j){return plugin.getConfig().getBoolean("rp.jobs."+j.name().toLowerCase(Locale.ROOT),true);}
-    private boolean jailEnabled(){return enabled()&&plugin.getConfig().getBoolean("rp.jail-enabled",true);}
+    private boolean jailEnabled(){return plugin.getConfig().getBoolean("rp.jail-enabled",true);}
     private void requireEnabled(){if(!enabled())throw new IllegalArgumentException("Czarny rynek jest wyłączony.");}
     private int cfg(String key,int def,int min,int max){return Math.max(min,Math.min(max,plugin.getConfig().getInt("rp."+key,def)));}
     private String kindKey(Kind k){return k.name().toLowerCase(Locale.ROOT);}
@@ -714,6 +723,7 @@ public final class RpModule implements Listener {
             for(Job j:Job.values())result.add(core.booleanOption("rp.jobs."+j.name().toLowerCase(Locale.ROOT),jobName(j),true));
             for(Kind k:List.of(Kind.PLANTER,Kind.REACTOR,Kind.FINISHER,Kind.ROLLER))result.add(core.numberOption("rp.duration."+kindKey(k),name(k)+" — czas (s)",RpRules.duration(k),1,3600));
             result.add(core.booleanOption("rp.jail-enabled","Areszt i kontrole",true));
+            result.add(core.numberOption("rp.jail-radius","Promień aresztu (bloki)",5,3,32));
             result.add(core.numberOption("rp.jail-seconds","Czas aresztu (s)",60,5,3600));
             result.add(core.numberOption("rp.jail-fine","Kara (PLN)",80,0,1000000));
             result.add(core.numberOption("rp.raid-base","Ryzyko podstawowe (%)",4,0,100));
