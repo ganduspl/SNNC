@@ -4,10 +4,17 @@ import org.bukkit.entity.Player;
 
 /** Bounded feedback, separate from outcomes and payouts. */
 final class CasinoEffects {
+    static final String QUIET="snnc_casino_quiet";
+    static boolean quiet(Player p){return p.getScoreboardTags().contains(QUIET);}
     static void click(CasinoVisual.Spec s,Sound sound,float volume,float pitch){
-        s.world().playSound(s.base(),sound,SoundCategory.BLOCKS,volume,pitch);
+        Location origin=s.base();
+        for(Player player:s.world().getPlayers()){
+            double d=player.getLocation().distanceSquared(origin);
+            if(d<100&&!quiet(player))player.playSound(origin,sound,SoundCategory.BLOCKS,(float)(volume*(1-d/100)),pitch);
+        }
     }
     static void result(Player p,int net){
+        if(quiet(p))return;
         int tier=CasinoEffectsMath.tier(net);
         Location at=p.getLocation();
         if(tier==0){

@@ -17,7 +17,7 @@ import static pl.gandus.snnc.casino.CasinoMath.Game;
 final class CasinoVisual {
     static final String STATUS="status", BALL="ball", RANK="rank";
     static final LegacyComponentSerializer COLORS=LegacyComponentSerializer.legacySection();
-    record Spec(UUID id,Game game,World world,double x,double y,double z,int dx,int dz,CasinoLayout layout,boolean wall,boolean model,boolean compact){
+    record Spec(UUID id,Game game,World world,double x,double y,double z,int dx,int dz,CasinoLayout layout,boolean wall,boolean model,boolean compact,boolean studio){
         float u(){return compact?(wall&&!model&&game==Game.SLOTS?.31f:layout.across(wall)):1;}
         float v(){return compact?(wall&&!model&&game==Game.SLOTS?.31f:layout.along(wall)):1;}
         float depth(){return compact&&wall?.78f:1;}
@@ -58,6 +58,7 @@ final class CasinoVisual {
         Location outward(Location at,double depth){return wall?at.clone().add(-dx*depth,0,-dz*depth):at.clone().add(0,depth,0);}
         BlockFace face(){return !wall?BlockFace.UP:dx==1?BlockFace.WEST:dx==-1?BlockFace.EAST:dz==1?BlockFace.NORTH:BlockFace.SOUTH;}
         Block support(int index){
+            if(studio&&!wall&&game==Game.DICE)return local(layout.right(index),layout.forward(index)-.5,-1.03).getBlock();
             if(compact&&cabinet())return base().subtract(0,1.08,0).getBlock();
             if(cabinet())return local(layout.right(index),-1.6,-.40).getBlock();
             return outward(cell(index),model&&!wall?-1.03:-.1).getBlock();
@@ -72,22 +73,22 @@ final class CasinoVisual {
         try{return new Data(UUID.fromString(c.get(id,PersistentDataType.STRING)),c.get(role,PersistentDataType.STRING),c.get(info,PersistentDataType.STRING));}
         catch(IllegalArgumentException ex){return null;}
     }
-    private void mark(Entity e,UUID group,String r,String description){
+    void mark(Entity e,UUID group,String r,String description){
         var c=e.getPersistentDataContainer();
         c.set(id,PersistentDataType.STRING,group.toString());c.set(role,PersistentDataType.STRING,r);c.set(info,PersistentDataType.STRING,description);
         e.addScoreboardTag("snnc_casino");e.setPersistent(true);
     }
-    private String encode(Spec s){return s.game.name()+","+s.x+","+s.y+","+s.z+","+s.dx+","+s.dz+","+s.layout.name()+","+s.wall+","+s.model+","+s.compact;}
+    String encode(Spec s){return s.game.name()+","+s.x+","+s.y+","+s.z+","+s.dx+","+s.dz+","+s.layout.name()+","+s.wall+","+s.model+","+s.compact+","+s.studio;}
     Spec decode(Entity e,Data d){
         try{
-            String[] a=d.info.split(",");if(a.length!=6&&a.length!=8&&a.length!=9&&a.length!=10)return null;
+            String[] a=d.info.split(",");if(a.length!=6&&a.length!=8&&a.length!=9&&a.length!=10&&a.length!=11)return null;
             double x=Double.parseDouble(a[1]),y=Double.parseDouble(a[2]),z=Double.parseDouble(a[3]);
             int dx=Integer.parseInt(a[4]),dz=Integer.parseInt(a[5]);
             if(!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(z)||Math.abs(dx)+Math.abs(dz)!=1)return null;
             Game g=Game.parse(a[0]);CasinoLayout layout=a.length==6?CasinoLayout.LEGACY:CasinoLayout.valueOf(a[6]);
             boolean wall=a.length>=8&&Boolean.parseBoolean(a[7]);
             if(layout!=CasinoLayout.LEGACY&&layout!=CasinoLayout.modern(g)||wall&&(layout==CasinoLayout.LEGACY||!CasinoLayout.supportsWall(g)))return null;
-            return new Spec(d.id,g,e.getWorld(),x,y,z,dx,dz,layout,wall,a.length>=9&&Boolean.parseBoolean(a[8]),a.length==10&&Boolean.parseBoolean(a[9]));
+            return new Spec(d.id,g,e.getWorld(),x,y,z,dx,dz,layout,wall,a.length>=9&&Boolean.parseBoolean(a[8]),a.length>=10&&Boolean.parseBoolean(a[9]),a.length==11&&Boolean.parseBoolean(a[10]));
         }catch(RuntimeException ex){return null;}
     }
     private void transform(Display d,float x,float y,float z){d.setTransformation(new Transformation(new Vector3f(),new Quaternionf(),new Vector3f(x,y,z),new Quaternionf()));}
@@ -167,12 +168,12 @@ final class CasinoVisual {
             base=new Location(b.getWorld(),anchor.x(),anchor.y(),anchor.z());
         }
         if(!wall&&(game==Game.ROULETTE||game==Game.DICE))base.add(-.5*facing.getModZ(),0,.5*facing.getModX());
-        if(!wall&&game==Game.DICE)base.add(.26*facing.getModX(),0,.26*facing.getModZ());
+        if(!wall&&game==Game.DICE)base.add(.5*facing.getModX(),0,.5*facing.getModZ());
         if(!wall&&game==Game.BLACKJACK)base.add(.5*facing.getModX(),0,.5*facing.getModZ());
         if(standing)base.add(-.31*facing.getModX(),1.53*.645,-.31*facing.getModZ());
         else if(!wall)base.add(0,.92,0);
         Spec s=new Spec(UUID.randomUUID(),game,b.getWorld(),base.getX(),base.getY(),base.getZ(),
-            facing.getModX(),facing.getModZ(),CasinoLayout.modern(game),wall||standing,model,true);
+            facing.getModX(),facing.getModZ(),CasinoLayout.modern(game),wall||standing,model,true,true);
         Set<Block> occupied=new HashSet<>();
         for(int i=0;i<s.layout.size();i++){
             Location loc=s.cell(i);
@@ -198,136 +199,7 @@ final class CasinoVisual {
         }
         return s;
     }
-    private BlockDisplay tileBlock(Spec s,Location at,Material material,String role){
-        if(!s.wall)return block(s,at,material,.94f,.065f,.94f,role);
-        float side=.94f*s.pitch();
-        float sx=s.dx!=0?.065f:side,sz=s.dz!=0?.065f:side;
-        Location bottom=s.outward(at,.0325*s.depth()).add(0,-side*s.sy()/2,0);
-        return block(s,bottom,material,sx,side,sz,role);
-    }
-    private TextDisplay panelLabel(Spec s,Location at,String value,float scale,String role){
-        if(!s.wall){
-            if(s.compact&&!role.equals(STATUS)&&s.game!=Game.DICE){
-                at.setDirection(new org.bukkit.util.Vector(-s.dx,0,-s.dz));at.setPitch(-90);
-                at.add(s.dx*(-.04*s.font()),0,s.dz*(-.04*s.font()));
-                return s.world.spawn(at,TextDisplay.class,d->{
-                    mark(d,s.id,role,encode(s));format(d,value,scale*s.font(),Display.Billboard.FIXED);
-                });
-            }
-            return label(s,at,value,scale*s.font(),role);
-        }
-        at.setDirection(s.face().getDirection());
-        return s.world.spawn(at,TextDisplay.class,d->{
-            mark(d,s.id,role,encode(s));format(d,value,scale*s.font(),Display.Billboard.FIXED);
-        });
-    }
-    // Dimensions use player-relative axes. y is the lower edge, depth points towards the player.
-    private void part(Spec s,List<Entity> out,Material mat,double right,double y,double depth,float w,float h,float len){
-        Location at=s.wall?s.local(right,y,depth):s.local(right,-depth,y);
-        out.add(block(s,at,mat,s.dx==0?w:len,h,s.dx==0?len:w,"frame"+out.size()));
-    }
-    private void furniture(Spec s,List<Entity> out){
-        Material dark=Material.BLACK_CONCRETE, trim=Material.ORANGE_CONCRETE;
-        Material brass=Material.GOLD_BLOCK, wood=Material.DARK_OAK_PLANKS;
-        if(s.wall){
-            if(s.cabinet()){
-                part(s,out,dark,0,-1.53,-.42,2.06f,2.52f,.83f);
-                part(s,out,Material.POLISHED_BLACKSTONE,0,-1.53,-.4,2.21f,.14f,.95f);
-                part(s,out,trim,0,-1.05,-.36,2.12f,.085f,.91f);
-                part(s,out,dark,0,.98,-.38,2.2f,.43f,.94f);
-                part(s,out,trim,0,1.39,-.37,2.22f,.055f,.95f);
-                part(s,out,Material.IRON_BLOCK,0,-1.36,.018,.72f,.16f,.06f);
-                part(s,out,dark,0,-1.32,.055,.61f,.07f,.03f);
-                part(s,out,Material.IRON_BLOCK,1.00,-.38,.05,.28f,.22f,.22f);
-                part(s,out,brass,1.00,-.23,.11,.065f,.83f,.065f);
-                part(s,out,trim,1.00,.55,.11,.21f,.21f,.21f);
-            }
-            for(int sign:new int[]{-1,1}){
-                part(s,out,trim,sign*.969,-.94,.04,.055f,1.88f,.075f);
-                part(s,out,brass,0,sign*.93-.022,.04,1.98f,.044f,.07f);
-            }
-            return;
-        }
-        float w=s.layout.width,len=s.layout.rows;
-        double center=s.layout.rows%2==0?-.5:0;
-        part(s,out,wood,0,-.22,center,w,.21f,len);
-        part(s,out,trim,0,-.105,center,w+.01f,.045f,len+.01f);
-        part(s,out,Material.GREEN_TERRACOTTA,0,-.016,center,w,.016f,len);
-        for(int sign:new int[]{-1,1}){
-            part(s,out,wood,sign*(w/2-.04),0,center,.08f,.105f,len);
-            part(s,out,wood,0,0,center+sign*(len/2-.04),w-.16f,.105f,.08f);
-            for(int back:new int[]{-1,1}){
-                double x=sign*(w/2-.38),z=center+back*(len/2-.38);
-                part(s,out,Material.POLISHED_BLACKSTONE,x,-.92,z,.33f,.71f,.33f);
-                part(s,out,brass,x,-.88,z,.35f,.07f,.35f);
-            }
-        }
-        if(s.game==Game.ROULETTE){
-            part(s,out,wood,0,.15,-1,.86f,.095f,.86f);
-            part(s,out,brass,0,.245,-1,.19f,.32f,.19f);
-            part(s,out,brass,0,.49,-1,.78f,.07f,.07f);
-            part(s,out,brass,0,.49,-1,.07f,.07f,.78f);
-        }else if(s.game==Game.BLACKJACK){
-            for(int stack=0;stack<3;stack++){
-                for(int i=0;i<stack+2;i++)part(s,out,i%2==0?Material.SMOOTH_QUARTZ:trim,
-                    -2.32+stack*.21,.07+i*.04,-1.27,.18f,.04f,.18f);
-            }
-            part(s,out,Material.QUARTZ_BLOCK,1.28,.07,-1.27,.31f,.12f,.40f);
-            part(s,out,dark,1.28,.19,-1.27,.29f,.015f,.38f);
-        }
-    }
-    List<Entity> create(Spec s){
-        List<Entity> result=new ArrayList<>();
-        try{
-            if(s.model)furniture(s,result);
-            if(s.singlePanel()){
-                float width=s.layout.width*s.pitch()*s.u();
-                float height=s.layout.rows*s.pitch()*s.v();
-                Location panel=s.wall?s.outward(s.base(),.075-width/2).subtract(0,height/2,0):s.base();
-                result.add(s.world.spawn(panel,Interaction.class,h->{
-                    mark(h,s.id,"buttonGrid",encode(s));h.setInteractionWidth(width);
-                    h.setInteractionHeight(s.wall?height:.10f);h.setResponsive(true);
-                }));
-            }
-            if(s.cabinet()){
-                Location lever=s.local(1.00,.39,.11);
-                result.add(s.world.spawn(lever,Interaction.class,h->{
-                    mark(h,s.id,"button24lever",encode(s));h.setInteractionWidth(.09f);h.setInteractionHeight(.32f);h.setResponsive(true);
-                }));
-            }
-            for(int i=0;i<s.layout.size();i++){
-                final int slot=s.layout.at(i);Location at=s.cell(i);
-                result.add(tileBlock(s,at,material(s.game,slot),"tile"+slot));
-                String value=label(s.game,slot);
-                if(!value.isEmpty()){
-                    Location labelAt=s.outward(at,s.wall?.071*s.depth():.088);
-                    if(s.wall)labelAt.add(0,-.09*s.pitch()*s.sy(),0);
-                    if(s.game==Game.DICE&&(slot==6||slot==8))labelAt.add(0,.40,0);
-                    result.add(panelLabel(s,labelAt,value,.43f*s.pitch(),"label"+slot));
-                }
-                if(!s.singlePanel()&&button(s.game,slot)){
-                    Location hit=s.wall?s.outward(at,.09*s.depth()-.43*s.pitch()*s.u()).add(0,-.42*s.pitch()*s.sy(),0):at.clone().add(0,-.02,0);
-                    result.add(s.world.spawn(hit,Interaction.class,d->{
-                        mark(d,s.id,"button"+slot,encode(s));d.setInteractionWidth(s.wall?.86f*s.pitch()*s.u():.89f*s.font());d.setInteractionHeight(s.wall?.84f*s.pitch()*s.sy():.13f);d.setResponsive(true);
-                    }));
-                }
-            }
-            Location title=s.local(0,s.layout.rows/2.0*s.pitch()+(s.wall?.24:-.7),s.cabinet()?.14:s.wall?.10:.71);
-            result.add(panelLabel(s,title,"§6§l"+s.game.title+"\n§7Wybierz stawkę i kliknij POSTAW",.71f*s.pitch(),STATUS));
-            if(s.game==Game.ROULETTE){
-                result.add(block(s,s.local(0,1,.075),Material.DARK_PRISMARINE,1.42f,.075f,1.42f,"wheelcenter"));
-                for(int i=0;i<37;i++){
-                    int n=CasinoMath.WHEEL[i];double a=2*Math.PI*i/37;
-                    result.add(block(s,s.local(Math.cos(a)*1.23,1+Math.sin(a)*1.23,.075),n==0?Material.LIME_CONCRETE:CasinoMath.red(n)?Material.RED_CONCRETE:Material.BLACK_CONCRETE,.18f,.09f,.18f,"ring"+i));
-                }
-                result.add(block(s,s.local(1.23,1,.22),Material.QUARTZ_BLOCK,.15f,.15f,.15f,BALL));
-            }
-            if(s.game==Game.DICE){
-                for(int slot:new int[]{6,8})result.add(block(s,s.tile(slot).add(0,.12,0),Material.QUARTZ_BLOCK,.38f,.38f,.38f,"die"+slot));
-            }
-            return result;
-        }catch(RuntimeException ex){result.forEach(Entity::remove);throw ex;}
-    }
+    List<Entity> create(Spec spec){return new CasinoModel(this,spec).create();}
     void die(BlockDisplay die,int elapsed,int phase,boolean finalState){
         if(die==null||!die.isValid())return;
         Data info=data(die);Spec spec=info==null?null:decode(die,info);

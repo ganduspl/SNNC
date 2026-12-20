@@ -38,6 +38,37 @@ public class CasinoLayoutTest {
                 default->throw new AssertionError();
             }
         }
+        for(Game g:Game.values())for(boolean wall:new boolean[]{false,true}){
+            if(wall&&!CasinoLayout.supportsWall(g))continue;
+            for(boolean cabinet:new boolean[]{false,true}){
+                if(cabinet&&(!wall||g!=Game.SLOTS))continue;
+                CasinoFace face=new CasinoFace(g,wall,cabinet);
+                java.util.Set<Integer> ids=new java.util.HashSet<>();
+                for(var k:face.keys){
+                    check(ids.add(k.id()));
+                    check(Math.abs(k.x())+k.w()/2<=face.width/2);
+                    check(Math.abs(k.y())+k.h()/2<=face.height/2);
+                    for(var b:face.keys)if(k!=b)check(Math.abs(k.x()-b.x())>=(k.w()+b.w())/2||Math.abs(k.y()-b.y())>=(k.h()+b.h())/2);
+                    for(double dx:new double[]{-.49,0,.49})for(double dy:new double[]{-.49,0,.49}){
+                        double x=k.x()+k.w()*dx,y=k.y()+k.h()*dy;
+                        check(face.hit(x,y)==k.id());
+                        for(double side:new double[]{-1.25,0,1.25}){
+                            double r=x-side,u=y+1.6,h=1.5,len=Math.sqrt(r*r+u*u+h*h);
+                            double[] pos=CasinoFace.project(side,-1.6,h,r/len,u/len,-h/len);
+                            check(pos!=null&&face.hit(pos[0],pos[1])==k.id());
+                        }
+                    }
+                }
+                check(ids.containsAll(java.util.List.of(20,21,22,23,24)));
+                if(g==Game.ROULETTE)for(int j=101;j<=136;j++)check(ids.contains(j));
+                if(g==Game.MINES)check(ids.containsAll(java.util.List.of(1,2,3,6,7,8,11,12,13,17)));
+                check(face.hit(2,2)==-1);
+            }
+        }
+        check(CasinoFace.project(0,0,1,1,0,0)==null);
+        check(CasinoFace.project(0,0,-1,0,0,-1)==null);
+        check(CasinoFace.project(0,0,6,0,0,-1)==null);
+        check(CasinoFace.flight(100)==0&&CasinoFace.flight(10000)==1);
         int[] sizes={25,15,9,12,15,9};
         Game[] games={Game.ROULETTE,Game.BLACKJACK,Game.SLOTS,Game.DICE,Game.MINES,Game.CRASH};
         for(int j=0;j<games.length;j++){
