@@ -18,6 +18,26 @@ public class CasinoLayoutTest {
             }
             check(supports.size()==4);
         }
+        for(CasinoLayout layout:CasinoLayout.values()){
+            if(layout==CasinoLayout.LEGACY)continue;
+            for(boolean wall:new boolean[]{false,true}){
+                double stepX=layout.across(wall),stepY=layout.along(wall);
+                for(int i=0;i<layout.size();i++){
+                    double x=layout.right(i)*stepX,y=layout.forward(i)*stepY;
+                    check(layout.buttonAt(x,y,stepX,stepY)==layout.at(i));
+                    check(layout.buttonAt(x+stepX*.5,y,stepX,stepY)==-1);
+                }
+            }
+            double width=layout.across(false)*layout.width,depth=layout.along(false)*layout.rows;
+            switch(layout){
+                case BLACKJACK->check(width<=3&&depth<=2);
+                case ROULETTE->check(width<=4&&depth<=3);
+                case DICE->check(width<=2&&depth<=2);
+                case MINES,CRASH->check(width<=1&&depth<=1);
+                case SLOTS->check(layout.across(true)*2.22<1&&layout.along(true)*2.98<2);
+                default->throw new AssertionError();
+            }
+        }
         int[] sizes={25,15,9,12,15,9};
         Game[] games={Game.ROULETTE,Game.BLACKJACK,Game.SLOTS,Game.DICE,Game.MINES,Game.CRASH};
         for(int j=0;j<games.length;j++){

@@ -3,6 +3,7 @@ package pl.gandus.snnc.bank;
 import java.util.*;
 import java.util.logging.Level;
 import org.bukkit.*;
+import pl.gandus.snnc.ui.Terminal;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.*;
 import org.bukkit.event.*;
@@ -30,6 +31,50 @@ public final class BankModule implements Listener {
         Menu(UUID owner){this.owner=owner;}
         @Override public Inventory getInventory(){return inventory;}
     }
+    private static final class Screen {
+        UUID hit;int amount;TextDisplay display;long until;
+        void clear(){if(display!=null)display.remove();display=null;}
+    }
+    private final Map<UUID,Screen> screens=new HashMap<>();
+    private Screen screen(Player p,Interaction h){
+        Screen s=screens.computeIfAbsent(p.getUniqueId(),k->new Screen());
+        if(!h.getUniqueId().equals(s.hit)){s.clear();s.amount=0;s.hit=h.getUniqueId();}
+        if(s.display==null||!s.display.isValid())s.display=Terminal.screen(p,h,plugin);
+        s.until=System.currentTimeMillis()+2500;
+        var text=net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection().deserialize(
+            "§fSaldo §a"+economy.balance(p)+" PLN\n§fWypłata §b"+s.amount+" PLN\n§7C wyczyść  •  OK wypłać");
+        if(!text.equals(s.display.text()))Terminal.text(s.display,text,.225f);
+        return s;
+    }
+    private void hover(){
+        screens.entrySet().removeIf(x->{if(System.currentTimeMillis()<x.getValue().until)return false;x.getValue().clear();return true;});
+        for(Player p:Bukkit.getOnlinePlayers()){
+            if(p.getGameMode()==GameMode.SPECTATOR)continue;
+            var ray=p.getWorld().rayTraceEntities(p.getEyeLocation(),p.getEyeLocation().getDirection(),4.8,
+                e->e instanceof Interaction&&Terminal.compact(e));
+            if(ray==null||!(ray.getHitEntity() instanceof Interaction hit))continue;
+            int k=Terminal.key(p,hit);
+            if(k!=0)Terminal.glow(p,hit,k,false);
+            if(AtmPanel.own(hit)&&p.hasPermission(USE)&&plugin.getConfig().getBoolean("modules.bank",true))screen(p,hit);
+        }
+    }
+    private void keypad(Player p,Interaction h){
+        int k=Terminal.key(p,h);if(k==0)return;
+        Terminal.glow(p,h,k,true);
+        Screen s=screen(p,h);
+        if(k<=9||k==11){
+            int amount=s.amount*10+(k==11?0:k);
+            if(amount>1000)throw new IllegalArgumentException("Maksymalny nominał to 1000 PLN. Wciśnij C.");
+            s.amount=amount;
+        }else if(k==10)s.amount=0;
+        else if(k==12){
+            if(!BankTransactions.DENOMINATIONS.contains(s.amount))throw new IllegalArgumentException("Wybierz nominał "+BankTransactions.DENOMINATIONS+" PLN.");
+            withdraw(p,s.amount);s.amount=0;Terminal.dispense(p,h,plugin);
+        }else if(k==13)deposit(p,false);
+        else if(k==14)msg(p,"§fNominały: §b"+BankTransactions.DENOMINATIONS+" PLN");
+        else open(p);
+        screen(p,h);
+    }
     public BankModule(JavaPlugin plugin, Economy economy) {
         this.plugin=plugin;this.economy=economy;
         board=Objects.requireNonNull(Bukkit.getScoreboardManager()).getMainScoreboard();
@@ -41,6 +86,7 @@ public final class BankModule implements Listener {
         Bukkit.getPluginManager().registerEvents(this,plugin);
         for(World w:Bukkit.getWorlds())for(Entity e:w.getEntities())if(AtmPanel.own(e))refreshPanel(e);
         for(Player p:Bukkit.getOnlinePlayers())rebrand(p);
+        Bukkit.getScheduler().runTaskTimer(plugin,this::hover,5,5);
     }
     private Objective objective() {
         if(!Bukkit.isPrimaryThread()) throw new IllegalStateException("Bankomat wymaga głównego wątku.");
@@ -264,17 +310,18 @@ public final class BankModule implements Listener {
         Player p=e.getPlayer();
         if(hit.getLocation().distanceSquared(p.getLocation())>36)return;
         long now=System.nanoTime();Long last=panelClicks.get(p.getUniqueId());
-        if(last!=null&&now-last<350_000_000L)return;
+        if(last!=null&&now-last<(Terminal.compact(hit)?160_000_000L:350_000_000L))return;
         panelClicks.put(p.getUniqueId(),now);
         int slot=AtmPanel.option(hit,AtmPanel.BUTTON);
         action(p,()->{
             requireNear(p);
+            if(Terminal.compact(hit)){keypad(p,hit);return;}
             if(slot>=1&&slot<=7)withdraw(p,BankTransactions.DENOMINATIONS.get(slot-1));
             else if(slot==8)deposit(p,false);else if(slot==9)open(p);
         });
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void interactAt(PlayerInteractAtEntityEvent e){interact(e);}
-    @EventHandler public void quit(PlayerQuitEvent e){panelClicks.remove(e.getPlayer().getUniqueId());}
+    @EventHandler public void quit(PlayerQuitEvent e){panelClicks.remove(e.getPlayer().getUniqueId());Screen s=screens.remove(e.getPlayer().getUniqueId());if(s!=null)s.clear();}
     @EventHandler(priority=EventPriority.NORMAL) public void cardClick(PlayerInteractEvent e){
         if(e.getHand()!=EquipmentSlot.HAND||!e.getAction().isRightClick()||!isCard(e.getItem()))return;
         e.setCancelled(true);
@@ -289,7 +336,7 @@ public final class BankModule implements Listener {
             }
             if(!p.hasPermission(ADMIN))throw new IllegalArgumentException("Nie masz uprawnień.");
             if(args.length==1)switch(args[0].toLowerCase(Locale.ROOT)){
-                case "create"->{AtmPanel.create(p);msg(p,"§aPostawiono bankomat 3×3.");return;}
+                case "create"->{AtmPanel.create(p);msg(p,"§aPostawiono bankomat 1×2.");return;}
                 case "remove"->{int n=AtmPanel.removeNearest(p);msg(p,n==0?"§cBrak bankomatu w pobliżu.":"§aUsunięto bankomat ("+n+" encji).");return;}
                 case "inspect"->{
                     BankTransactions.Note n=readNote(p.getInventory().getItemInMainHand());
@@ -312,6 +359,7 @@ public final class BankModule implements Listener {
         return List.of("create","remove","inspect").stream().filter(x->x.startsWith(prefix)).toList();
     }
     public void disable(){
+        screens.values().forEach(Screen::clear);screens.clear();
         for(Player p:Bukkit.getOnlinePlayers())if(p.getOpenInventory().getTopInventory().getHolder() instanceof Menu)p.closeInventory();
     }
 }

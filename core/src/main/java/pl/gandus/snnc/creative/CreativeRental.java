@@ -290,6 +290,10 @@ public final class CreativeRental implements Listener {
         var tags=e.getRightClicked().getScoreboardTags();
         boolean own=tags.contains(PANEL);
         int option=WallPanel.own(e.getRightClicked())?WallPanel.option(e.getRightClicked(),WallPanel.BUTTON):0;
+        if(WallPanel.own(e.getRightClicked())&&pl.gandus.snnc.ui.Terminal.compact(e.getRightClicked())){
+            option=pl.gandus.snnc.ui.Terminal.key(e.getPlayer(),e.getRightClicked());
+            if(option==0){e.setCancelled(true);return;}
+        }
         boolean wall=option>0;
         if(!wall&&settings.legacy&&tags.contains("cr_panel"))for(int i=1;i<=9;i++)if(tags.contains("cr_b"+i)){option=i;break;}
         if(!own&&option==0)return;
@@ -299,6 +303,7 @@ public final class CreativeRental implements Listener {
         if(p.getLocation().distanceSquared(e.getRightClicked().getLocation())>36)return;
         long now=System.nanoTime();Long prev=interactions.put(p.getUniqueId(),now);
         if(prev!=null&&now-prev<350_000_000L)return;
+        if(pl.gandus.snnc.ui.Terminal.compact(e.getRightClicked()))pl.gandus.snnc.ui.Terminal.glow(p,e.getRightClicked(),option,true);
         final int selected=option;
         safe(p,()->{
             if(own){open(p,false);return;}
@@ -357,7 +362,7 @@ public final class CreativeRental implements Listener {
                     case "reload"->{if(args.length!=1)return false;plugin.reloadConfig();Settings next=load();verifyObjectives();if(!next.enabled)suspendManaged();settings=next;unhealthy=false;refreshPanels();tell(sender,"§aWczytano konfigurację Creative.");}
                     case "bypass"->{if(args.length!=3||!Set.of("on","off").contains(args[2]))return false;Player p=online(args[1]);if(args[2].equals("on"))p.addScoreboardTag(BYPASS);else p.removeScoreboardTag(BYPASS);if(running())applyMode(p);tell(sender,"§aBypass "+p.getName()+": "+args[2]);}
                     case "add"->{if(args.length!=3)return false;Player p=online(args[1]);int next=RentalMath.extend(time(p),MoneyMath.parse(args[2],false));set(p,"cr_time",next);tell(sender,"§aCzas "+p.getName()+": "+RentalMath.format(next)+" (tryb bez zmian)");}
-                    case "panel"->{if(args.length!=1)return false;Player p=asPlayer(sender);WallPanel.create(p,settings.prices);tell(sender,"§aUtworzono fizyczny panel 3×3. PPM na wybranym polu.");}
+                    case "panel"->{if(args.length!=1)return false;Player p=asPlayer(sender);WallPanel.create(p,settings.prices);tell(sender,"§aUtworzono fizyczny panel 1×1. PPM na wybranym polu.");}
                     case "kiosk"->{if(args.length!=1)return false;kiosk(asPlayer(sender));}
                     case "removepanel"->{if(args.length!=1)return false;Player p=asPlayer(sender);int count=WallPanel.removeNearest(p);if(count==0)for(Entity e:p.getNearbyEntities(3,4,3))if(e.getScoreboardTags().contains(PANEL)||e.getScoreboardTags().contains(LABEL)){e.remove();count++;}tell(sender,"§aUsunięto elementy panelu: "+count);}
                     default->{return false;}

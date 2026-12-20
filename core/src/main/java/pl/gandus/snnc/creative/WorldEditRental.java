@@ -278,6 +278,10 @@ public final class WorldEditRental implements Listener {
         var tags=e.getRightClicked().getScoreboardTags();
         boolean own=tags.contains(PANEL);
         int option=WorldEditWallPanel.own(e.getRightClicked())?WorldEditWallPanel.option(e.getRightClicked(),WorldEditWallPanel.BUTTON):0;
+        if(WorldEditWallPanel.own(e.getRightClicked())&&pl.gandus.snnc.ui.Terminal.compact(e.getRightClicked())){
+            option=pl.gandus.snnc.ui.Terminal.key(e.getPlayer(),e.getRightClicked());
+            if(option==0){e.setCancelled(true);return;}
+        }
         boolean wall=option>0;
         
         if(!own&&option==0)return;
@@ -287,6 +291,7 @@ public final class WorldEditRental implements Listener {
         if(p.getLocation().distanceSquared(e.getRightClicked().getLocation())>36)return;
         long now=System.nanoTime();Long prev=interactions.put(p.getUniqueId(),now);
         if(prev!=null&&now-prev<350_000_000L)return;
+        if(pl.gandus.snnc.ui.Terminal.compact(e.getRightClicked()))pl.gandus.snnc.ui.Terminal.glow(p,e.getRightClicked(),option,true);
         final int selected=option;
         safe(p,()->{
             if(own){open(p,false);return;}
@@ -345,7 +350,7 @@ public final class WorldEditRental implements Listener {
                     case "reload"->{if(args.length!=1)return false;plugin.reloadConfig();Settings next=load();verifyObjectives();suspendManaged();settings=next;unhealthy=false;refreshPanels();tell(sender,"§aWczytano konfigurację WorldEdit.");}
                     case "bypass"->{if(args.length!=3||!Set.of("on","off").contains(args[2]))return false;Player p=online(args[1]);if(args[2].equals("on"))p.addScoreboardTag(BYPASS);else p.removeScoreboardTag(BYPASS);applyAccess(p);tell(sender,"§aBypass "+p.getName()+": "+args[2]);}
                     case "add"->{if(args.length!=3)return false;Player p=online(args[1]);int next=RentalMath.extend(time(p),MoneyMath.parse(args[2],false));set(p,"we_time",next);tell(sender,"§aCzas "+p.getName()+": "+RentalMath.format(next)+" (tryb bez zmian)");}
-                    case "panel"->{if(args.length!=1)return false;Player p=asPlayer(sender);WorldEditWallPanel.create(p,settings.prices);tell(sender,"§aUtworzono fizyczny panel 3×3. PPM na wybranym polu.");}
+                    case "panel"->{if(args.length!=1)return false;Player p=asPlayer(sender);WorldEditWallPanel.create(p,settings.prices);tell(sender,"§aUtworzono fizyczny panel 1×1. PPM na wybranym polu.");}
                     case "kiosk"->{if(args.length!=1)return false;kiosk(asPlayer(sender));}
                     case "removepanel"->{if(args.length!=1)return false;Player p=asPlayer(sender);int count=WorldEditWallPanel.removeNearest(p);if(count==0)for(Entity e:p.getNearbyEntities(3,4,3))if(e.getScoreboardTags().contains(PANEL)||e.getScoreboardTags().contains(LABEL)){e.remove();count++;}tell(sender,"§aUsunięto elementy panelu: "+count);}
                     default->{return false;}

@@ -96,16 +96,85 @@ public final class FuelStationModule implements Listener {
         if(e.type==Type.CASH)return "§a§lKASA\n§fPPM — zapłać za paliwo";
         return "§a§lSTACJA PALIW\n§8────────────\n§fPb 95  §a"+price(Grade.PB95)+" PLN/L\n§fPb 98  §a"+price(Grade.PB98)+" PLN/L\n§fDiesel  §e"+price(Grade.DIESEL)+" PLN/L";
     }
+    private final Map<Point,List<Entity>> models=new HashMap<>();
+    private final Map<UUID,Point> pumpHits=new HashMap<>();
+    private void clearModel(List<Entity> list){
+        for(Entity e:list){pumpHits.remove(e.getUniqueId());e.remove();}
+    }
+    private void detail(List<Entity> list,Location origin,BlockFace f,Material material,double right,double y,double front,float w,float h,float depth){
+        float sx=f.getModX()==0?w:depth,sz=f.getModZ()==0?w:depth;
+        // Anchor at the real block to keep every part in the same chunk.
+        list.add(origin.getWorld().spawn(origin,BlockDisplay.class,d->{
+            d.setPersistent(false);d.setBrightness(new Display.Brightness(15,15));d.setViewRange(.6f);
+            d.setBlock(material.createBlockData());
+            d.setTransformation(new Transformation(new Vector3f((float)(right*f.getModZ()+front*f.getModX())-sx/2,
+                (float)y,(float)(-right*f.getModX()+front*f.getModZ())-sz/2),
+                new Quaternionf(),new Vector3f(sx,h,sz),new Quaternionf()));
+        }));
+    }
+    private void model(Point point,Endpoint ep){
+        if(ep.type==Type.BOARD||models.containsKey(point))return;
+        Location c=point.center();if(c==null||!c.getBlock().getRelative(0,1,0).isPassable())return;
+        BlockFace f=ep.face.getModY()==0?ep.face:BlockFace.SOUTH;
+        boolean pump=ep.type==Type.PUMP;
+        Material stripe=!pump?Material.LIGHT_BLUE_CONCRETE:switch(ep.grade){
+            case PB95->Material.LIME_CONCRETE;case PB98->Material.GREEN_CONCRETE;case DIESEL->Material.YELLOW_CONCRETE;};
+        List<Entity> list=new ArrayList<>();
+        try{
+            detail(list,c,f,Material.POLISHED_BLACKSTONE,0,.50,0,.86f,.11f,.77f);
+            detail(list,c,f,stripe,0,.61,0,.83f,.045f,.74f);
+            detail(list,c,f,Material.LIGHT_GRAY_CONCRETE,0,.655,0,.78f,pump?.68f:.34f,.52f);
+            detail(list,c,f,Material.BLACK_CONCRETE,0,.71,.265,.70f,pump?.43f:.23f,.025f);
+            if(pump){
+                detail(list,c,f,stripe,0,1.33,0,.91f,.09f,.69f);
+                detail(list,c,f,Material.BLACK_CONCRETE,.44,.03,.54,.06f,1.15f,.065f);
+                detail(list,c,f,Material.BLACK_CONCRETE,.33,.01,.54,.28f,.065f,.065f);
+                detail(list,c,f,Material.BLACK_CONCRETE,.22,.07,.54,.055f,.58f,.065f);
+                detail(list,c,f,stripe,.22,.65,.54,.11f,.25f,.11f);
+                for(int i=0;i<3;i++)detail(list,c,f,stripe,-.22+i*.19,1.19,.28,.11f,.045f,.03f);
+            }else{
+                detail(list,c,f,Material.BLACK_CONCRETE,0,.655,.38,.72f,.035f,.19f);
+                for(int i=0;i<4;i++)detail(list,c,f,i==3?stripe:Material.IRON_BLOCK,-.24+.16*i,.69,.38,.12f,.025f,.10f);
+            }
+            Interaction h=c.getWorld().spawn(c.clone().add(0,.5,0),Interaction.class,d->{
+                d.setPersistent(false);d.setInteractionWidth(.92f);d.setInteractionHeight(pump?.94f:.54f);d.setResponsive(true);});
+            list.add(h);pumpHits.put(h.getUniqueId(),point);models.put(point,list);
+        }catch(RuntimeException ex){clearModel(list);throw ex;}
+    }
+    private void useModel(PlayerInteractEntityEvent e){
+        Point point=pumpHits.get(e.getRightClicked().getUniqueId());if(point==null)return;
+        e.setCancelled(true);if(e.getHand()!=EquipmentSlot.HAND)return;
+        Endpoint ep=points.get(point);if(ep==null)return;
+        UUID id=e.getPlayer().getUniqueId();
+        if(Objects.equals(taps.put(id,clock),clock))return;
+        use(e.getPlayer(),point,ep);
+    }
+    private final Map<UUID,Long> taps=new HashMap<>();
+    @EventHandler public void modelClick(PlayerInteractEntityEvent e){useModel(e);}
+    @EventHandler public void modelAt(PlayerInteractAtEntityEvent e){useModel(e);}
+    @EventHandler public void leaveModel(PlayerQuitEvent e){taps.remove(e.getPlayer().getUniqueId());}
     private void refreshBoards(){
+        models.entrySet().removeIf(x->{
+            if(points.containsKey(x.getKey())&&x.getValue().stream().allMatch(Entity::isValid))return false;
+            clearModel(x.getValue());return true;
+        });
         boards.entrySet().removeIf(x->{if(!points.containsKey(x.getKey())||!x.getValue().isValid()){x.getValue().remove();return true;}return false;});
         for(var entry:points.entrySet()){
             Point p=entry.getKey();Endpoint e=entry.getValue();Location l=p.center();if(l==null||!l.getWorld().isChunkLoaded(p.x>>4,p.z>>4))continue;
+            boolean hadModel=models.containsKey(p);
+            model(p,e);
+            if(!hadModel&&models.containsKey(p)&&boards.containsKey(p))boards.remove(p).remove();
             TextDisplay d=boards.get(p);
             if(d==null){
                 if(e.type==Type.BOARD){l.add(e.face.getDirection().multiply(.515)).subtract(0,.35,0);l.setDirection(e.face.getDirection());}
-                else l.add(0,.65,0);
-                final float scale=e.type==Type.BOARD?1.8f:.65f;
-                d=l.getWorld().spawn(l,TextDisplay.class,t->{t.getPersistentDataContainer().set(boardKey,PersistentDataType.BYTE,(byte)1);t.setPersistent(false);t.setBillboard(e.type==Type.BOARD?Display.Billboard.FIXED:Display.Billboard.VERTICAL);t.setBackgroundColor(Color.fromARGB(210,14,24,20));t.setShadowed(true);t.setLineWidth(240);t.setBrightness(new Display.Brightness(15,15));t.setTransformation(new Transformation(new Vector3f(),new Quaternionf(),new Vector3f(scale,scale,scale),new Quaternionf()));});
+                else if(models.containsKey(p)){
+                    BlockFace front=e.face.getModY()==0?e.face:BlockFace.SOUTH;
+                    l.add(front.getDirection().multiply(.292)).add(0,e.type==Type.PUMP?.795:.76,0);
+                    l.setDirection(front.getDirection());
+                }else l.add(0,.65,0);
+                final boolean fixed=e.type==Type.BOARD||models.containsKey(p);
+                final float scale=e.type==Type.BOARD?1.8f:fixed?(e.type==Type.PUMP?.295f:.195f):.45f;
+                d=l.getWorld().spawn(l,TextDisplay.class,t->{t.getPersistentDataContainer().set(boardKey,PersistentDataType.BYTE,(byte)1);t.setPersistent(false);t.setBillboard(fixed?Display.Billboard.FIXED:Display.Billboard.VERTICAL);t.setBackgroundColor(Color.fromARGB(210,14,24,20));t.setShadowed(true);t.setLineWidth(240);t.setBrightness(new Display.Brightness(15,15));t.setTransformation(new Transformation(new Vector3f(),new Quaternionf(),new Vector3f(scale,scale,scale),new Quaternionf()));});
                 boards.put(p,d);
             }
             var text=TEXT.deserialize(boardText(e));if(!text.equals(d.text()))d.text(text);
@@ -121,7 +190,10 @@ public final class FuelStationModule implements Listener {
         if(event.getAction()!=Action.RIGHT_CLICK_BLOCK||event.getClickedBlock()==null)return;
         Point point=Point.of(event.getClickedBlock());Endpoint ep=points.get(point);if(ep==null||ep.type==Type.BOARD)return;
         event.setCancelled(true);if(event.getHand()!=EquipmentSlot.HAND)return;
-        Player p=event.getPlayer();UUID id=p.getUniqueId();
+        use(event.getPlayer(),point,ep);
+    }
+    private void use(Player p,Point point,Endpoint ep){
+        UUID id=p.getUniqueId();
         try{
             if(!canUse(p)||!near(p,point,4.5))throw new IllegalArgumentException("Nie możesz teraz korzystać ze stacji.");
             if(ep.type==Type.CASH){
@@ -223,12 +295,12 @@ public final class FuelStationModule implements Listener {
             Station station=requireStation(a[1]);if(!station.contains(point.center())||points.containsKey(point)||points.size()>=256||!hit.getHitBlock().getType().isSolid())throw new IllegalArgumentException("Punkt musi być na wolnym pełnym bloku w strefie stacji.");
             Type type=Type.valueOf(a[0].toUpperCase(Locale.ROOT));Grade grade=type==Type.PUMP?Grade.valueOf(a[2].toUpperCase(Locale.ROOT)):null;
             BlockFace face=hit.getHitBlockFace();if(type==Type.BOARD&&(face==null||face.getModY()!=0))throw new IllegalArgumentException("Spójrz na pionową ścianę.");
-            Endpoint ep=new Endpoint(station.id,type,grade,face==null?BlockFace.SOUTH:face);points.put(point,ep);try{save();}catch(RuntimeException e){points.remove(point);throw e;}refreshBoards();msg(p,"§aDodano "+type.name()+" na stacji "+station.id+".");return true;
+            Endpoint ep=new Endpoint(station.id,type,grade,face==null||face.getModY()!=0?p.getFacing().getOppositeFace():face);points.put(point,ep);try{save();}catch(RuntimeException e){points.remove(point);throw e;}refreshBoards();msg(p,"§aDodano "+type.name()+" na stacji "+station.id+".");return true;
         }catch(RuntimeException e){msg(sender,"§c"+e.getMessage());return true;}
     }
     public List<String> complete(String[] a){
         List<String> opts=a.length==1?List.of("station","pump","cash","board","removeblock","remove","list"):a.length==2&&Set.of("pump","cash","board","remove").contains(a[0])?new ArrayList<>(stations.keySet()):a.length==3&&a[0].equals("pump")?List.of("pb95","pb98","diesel"):List.of();
         return opts.stream().filter(s->s.startsWith(a[a.length-1].toLowerCase(Locale.ROOT))).toList();
     }
-    public void disable(){ticker.cancel();boards.values().forEach(Entity::remove);boards.clear();sessions.clear();}
+    public void disable(){ticker.cancel();models.values().forEach(this::clearModel);models.clear();taps.clear();boards.values().forEach(Entity::remove);boards.clear();sessions.clear();}
 }

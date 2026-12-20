@@ -166,7 +166,7 @@ public final class CasinoModule implements Listener {
         if(last!=null&&now-last<250_000_000L)return;clicks.put(p.getUniqueId(),now);
         Table t=tables.get(data.id());if(t==null||!t.entities.containsKey(hit.getUniqueId()))return;
         try{
-            int slot=Integer.parseInt(data.role().substring(6));
+            int slot=data.role().equals("buttonGrid")?t.spec.aimed(p):data.role().equals("button24lever")?24:Integer.parseInt(data.role().substring(6));
             if(slot<0||slot>=25||t.spec.layout().index(slot)<0||!CasinoVisual.button(t.spec.game(),slot))return;
             action(p,t,slot);
             Location center=t.spec.cell(t.spec.layout().index(slot));

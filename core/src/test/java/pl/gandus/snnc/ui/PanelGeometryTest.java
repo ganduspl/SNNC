@@ -5,6 +5,18 @@ public final class PanelGeometryTest {
         if(Math.abs(a-b)>1e-6)throw new AssertionError(a+" != "+b);tests++;
     }
     public static void main(String[] args){
+        for(boolean bank:new boolean[]{false,true}){
+            int count=bank?15:9;
+            for(int i=1;i<=count;i++){
+                double x=KeyGrid.x(i),y=KeyGrid.y(i,bank);
+                eq(KeyGrid.key(x,y,bank),i);
+                eq(KeyGrid.key(x+.12,y-.08,bank),i);
+                eq(KeyGrid.key(x+.15,y,bank),0);
+                eq(KeyGrid.key(x,y+(bank?.105:.128),bank),0);
+            }
+            eq(KeyGrid.key(0,-.01,bank),0);
+            eq(KeyGrid.key(0,bank?1.5:.92,bank),0);
+        }
         for(int base:new int[]{-100,0,100}){
             for(int sign:new int[]{-1,1}){
                 double cell=base+.5,along=cell+sign*PanelGeometry.OLD_DEPTH;
