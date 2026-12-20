@@ -66,24 +66,24 @@ final class CasinoVisual {
     static void text(TextDisplay d,String value){d.text(COLORS.deserialize(value));}
     private void format(TextDisplay d,String value,float scale,Display.Billboard billboard){
         text(d,value);d.setBillboard(billboard);d.setAlignment(TextDisplay.TextAlignment.CENTER);d.setDefaultBackground(false);
-        d.setBackgroundColor(Color.fromARGB(0,0,0,0));d.setSeeThrough(false);d.setShadowed(true);d.setBrightness(new Display.Brightness(15,15));
+        d.setBackgroundColor(Color.fromARGB(165,24,5,10));d.setSeeThrough(false);d.setShadowed(true);d.setBrightness(new Display.Brightness(15,15));
         d.setLineWidth(240);d.setViewRange(.8f);transform(d,scale,scale,scale);
     }
     private TextDisplay label(Spec spec,Location at,String value,float scale,String r){
         return spec.world.spawn(at,TextDisplay.class,d->{mark(d,spec.id,r,encode(spec));format(d,value,scale,Display.Billboard.CENTER);});
     }
     static String label(Game g,int slot){
-        if(slot>=20)return switch(slot){case 20->"§b−10";case 21->"§b+10";case 22->"§b+100";case 23->"§7RESET";case 24->"§a§lPOSTAW";default->"";};
-        if(g==Game.MINES&&slot<15&&slot%5>=1&&slot%5<=3)return "§b?";
-        if(g==Game.SLOTS&&slot>=6&&slot<=8)return "§b◆";
-        if(g==Game.DICE&&(slot==6||slot==8))return "§b?";
-        if(g==Game.BLACKJACK&&slot>=0&&slot<10)return slot<5?"§7·":"§b·";
-        if(g==Game.CRASH&&slot==7)return "§b×1.00";
+        if(slot>=20)return switch(slot){case 20->"§f−10";case 21->"§6+10";case 22->"§6+100";case 23->"§7RESET";case 24->"§a§lPOSTAW";default->"";};
+        if(g==Game.MINES&&slot<15&&slot%5>=1&&slot%5<=3)return "§f?";
+        if(g==Game.SLOTS&&slot>=6&&slot<=8)return "§6◆";
+        if(g==Game.DICE&&(slot==6||slot==8))return "§f?";
+        if(g==Game.BLACKJACK&&slot>=0&&slot<10)return slot<5?"§7·":"§c·";
+        if(g==Game.CRASH&&slot==7)return "§c×1.00";
         if(slot<15)return "";
         return switch(g){
-            case ROULETTE->switch(slot){case 15->"§cCZERWONE";case 16->"§fCZARNE";case 17->"§aZERO";case 18->"§bNUM −";case 19->"§bNUM +";default->"";};
-            case DICE->switch(slot){case 15->"§b2–6";case 16->"§b8–12";case 17->"§e7";default->"";};
-            case BLACKJACK->switch(slot){case 15->"§bDOBIERZ";case 16->"§aPASUJ";default->"";};
+            case ROULETTE->switch(slot){case 15->"§cCZERWONE";case 16->"§fCZARNE";case 17->"§aZERO";case 18->"§fNUM −";case 19->"§fNUM +";default->"";};
+            case DICE->switch(slot){case 15->"§f2–6";case 16->"§f8–12";case 17->"§e7";default->"";};
+            case BLACKJACK->switch(slot){case 15->"§fDOBIERZ";case 16->"§aPASUJ";default->"";};
             case MINES,CRASH->slot==17?"§a§lODBIERZ":"";
             default->"";
         };
@@ -96,14 +96,14 @@ final class CasinoVisual {
     }
     static Material material(Game g,int slot){
         if(slot>=25)return Material.BLACK_CONCRETE;
-        if(slot>=20)return slot==24?Material.GREEN_CONCRETE:slot==23?Material.GRAY_CONCRETE:Material.CYAN_TERRACOTTA;
-        if(g==Game.ROULETTE&&slot>=15)return switch(slot){case 15->Material.RED_CONCRETE;case 16->Material.BLACK_CONCRETE;case 17->Material.GREEN_CONCRETE;default->Material.CYAN_TERRACOTTA;};
+        if(slot>=20)return slot==24?Material.GREEN_CONCRETE:slot==23?Material.GRAY_CONCRETE:Material.RED_TERRACOTTA;
+        if(g==Game.ROULETTE&&slot>=15)return switch(slot){case 15->Material.RED_CONCRETE;case 16->Material.BLACK_CONCRETE;case 17->Material.GREEN_CONCRETE;default->Material.RED_TERRACOTTA;};
         if(g==Game.BLACKJACK&&slot<10)return Material.GREEN_TERRACOTTA;
-        if(g==Game.CRASH&&slot==7)return Material.CYAN_TERRACOTTA;
-        if(button(g,slot))return g==Game.MINES&&slot<15?Material.BLUE_TERRACOTTA:slot==17?Material.GREEN_TERRACOTTA:Material.CYAN_TERRACOTTA;
+        if(g==Game.CRASH&&slot==7)return Material.RED_TERRACOTTA;
+        if(button(g,slot))return g==Game.MINES&&slot<15?Material.NETHER_WART_BLOCK:slot==17?Material.GREEN_TERRACOTTA:Material.RED_TERRACOTTA;
         if(g==Game.ROULETTE)return Material.GREEN_TERRACOTTA;
-        if(g==Game.SLOTS)return Material.PURPLE_TERRACOTTA;
-        if(g==Game.DICE)return Material.BLUE_TERRACOTTA;
+        if(g==Game.SLOTS)return Material.RED_NETHER_BRICKS;
+        if(g==Game.DICE)return Material.NETHER_WART_BLOCK;
         return Material.GRAY_CONCRETE;
     }
     static Block target(Player p,boolean floor){
@@ -185,7 +185,7 @@ final class CasinoVisual {
                 }
             }
             Location title=s.local(0,s.layout.rows/2.0+(s.wall?.24:-.7),s.wall?.09:1.12);
-            result.add(panelLabel(s,title,"§b§l"+s.game.title+"\n§7Wybierz stawkę i kliknij POSTAW",.75f,STATUS));
+            result.add(panelLabel(s,title,"§c§l"+s.game.title+"\n§7Wybierz stawkę i kliknij POSTAW",.75f,STATUS));
             if(s.game==Game.ROULETTE){
                 result.add(block(s,s.local(0,1,.075),Material.DARK_PRISMARINE,1.42f,.075f,1.42f,"wheelcenter"));
                 for(int i=0;i<37;i++){
@@ -226,7 +226,7 @@ final class CasinoVisual {
         for(Entity e:pos.getWorld().getNearbyEntities(pos,1,1,1))if(data(e)!=null)throw new IllegalArgumentException("W tym miejscu jest już element kasyna.");
         UUID group=UUID.randomUUID();
         return pos.getWorld().spawn(pos,TextDisplay.class,d->{
-            mark(d,group,RANK,game==null?"all":game.name());format(d,"§bRanking",.92f,Display.Billboard.FIXED);
+            mark(d,group,RANK,game==null?"all":game.name());format(d,"§cRanking",.92f,Display.Billboard.FIXED);
         });
     }
 }

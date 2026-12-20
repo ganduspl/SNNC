@@ -4,6 +4,9 @@ public class CarRulesTest {
   public static void main(String[] args){
     int checks=0;
     for(Model m:Model.values()){
+      double base=accelerationFor(m,100);
+      if(Math.abs(base-m.acceleration*1.10)>1e-8||Math.abs(accelerationFor(m,115)-base*1.15)>1e-8
+         ||accelerationFor(m,0)!=base*.5||accelerationFor(m,300)!=2*base)throw new AssertionError(m);
       if(m.price<=0||m.tank<=0||m.speed<=0)throw new AssertionError(m);
       if(fuel(m.tank,1000,16)!=Math.max(0,m.tank-16))throw new AssertionError("Fuel");
       if(fuel(1,1000,16)!=0||fuel(1,0,16)!=1)throw new AssertionError("Fuel bounds");

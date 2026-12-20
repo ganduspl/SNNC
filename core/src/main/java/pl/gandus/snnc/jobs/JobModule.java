@@ -60,7 +60,7 @@ public final class JobModule implements Listener {
     private static final class Session {
         final Site site; final int average; final Point start,target,pickup; final long deadline; final BossBar bar;
         boolean collected; long lastHint; BlockDisplay marker; String markerPoint;
-        final UUID token=UUID.randomUUID(); JobPuzzle puzzle; long lastGuiClick; PhysicalWork physical; Material equipment;
+        final UUID token=UUID.randomUUID(); JobPuzzle puzzle; int lastSecond=-1; long lastGuiClick; PhysicalWork physical; Material equipment;
         Session(Site s,Point start,Point target,Point pickup,long now,BossBar bar,int average){
             site=s;this.average=average;this.start=start;this.target=target;this.pickup=pickup;deadline=now+s.pay.seconds()*SECOND;this.bar=bar;collected=pickup==null;
         }
@@ -144,6 +144,8 @@ public final class JobModule implements Listener {
         String id=pointId(e);if(id==null)return;
         Point p=points.get(id);
         if(p==null){e.remove();return;}
+        if(e instanceof TextDisplay sign && p.role!=Role.RANKING)
+            format(sign,p,label(p),p.shelf.isEmpty()?.48f:.35f);
         if(p.role==Role.RANKING&&e instanceof TextDisplay d)ranks.put(e.getUniqueId(),d);
         if(p.role==Role.TARGET||p.role==Role.PICKUP){
             Type t=site(p.site).type;
@@ -176,15 +178,21 @@ public final class JobModule implements Listener {
         if(role==Role.RANKING)return Material.GOLD_INGOT;
         return switch(type){case DINO->Material.APPLE;case WAREHOUSE->Material.CHEST;case COURIER->Material.PAPER;case MINE->Material.COAL;case TRASH->Material.COMPOSTER;case CLEANER->Material.BRUSH;};
     }
+    private static String accent(Type t){
+        return switch(t){
+            case DINO->"§a";case COURIER->"§6";case WAREHOUSE->"§e";
+            case MINE->"§b";case CLEANER->"§d";case TRASH->"§2";
+        };
+    }
     private String label(Point p){
         Site s=site(p.site);
         return switch(p.role){
-            case START->"§b§l"+s.type.title.toUpperCase(Locale.ROOT)+"\n§aRozpocznij pracę\n§7"+s.id;
+            case START->accent(s.type)+"§l◆ "+s.type.title.toUpperCase(Locale.ROOT)+" ◆\n§f"+s.pay.seconds()+" s  §8•  §a~"+average(s)+" PLN\n§ePPM §7• Rozpocznij";
             case PICKUP->"§e§lODBIÓR\n§f"+itemName(p.item);
             case TARGET->switch(s.type){
-                case DINO->p.shelf.isEmpty()?"§a§lREGAŁ\n§f"+itemName(p.item):"§f"+itemName(p.item);
+                case DINO->p.shelf.isEmpty()?"§a§lREGAŁ\n§f"+itemName(p.item):"§a▪ §f"+itemName(p.item);
                 case WAREHOUSE->"§b§lODŁÓŻ\n§f"+itemName(p.item);
-                case COURIER->"§b§lADRES DOSTAWY\n§7"+p.id;
+                case COURIER->"§6§lDOSTAWA\n§fPPM §7• Przekaż paczkę";
                 case MINE->"§b§lWYDOBYCIE\n§f"+itemName(p.item);
                 case TRASH->"§a§lSORTOWNIA\n§7Segregacja odpadów";
                 case CLEANER->"§b§lSPRZĄTANIE\n§7Wyczyść stanowisko";
@@ -195,7 +203,7 @@ public final class JobModule implements Listener {
     private Location outward(Point p,double n){return Objects.requireNonNull(p.location()).add(p.face.getDirection().multiply(n));}
     private void format(TextDisplay d,Point p,String value,float scale){
         d.text(COLORS.deserialize(value));d.setBillboard(p.face==BlockFace.UP?Display.Billboard.CENTER:Display.Billboard.FIXED);
-        d.setBackgroundColor(Color.fromARGB(0,0,0,0));d.setDefaultBackground(false);d.setShadowed(true);d.setSeeThrough(false);
+        d.setBackgroundColor(Color.fromARGB(158,10,17,25));d.setDefaultBackground(false);d.setShadowed(true);d.setSeeThrough(false);
         d.setLineWidth(230);d.setBrightness(new Display.Brightness(15,15));d.setViewRange(.8f);
         d.setTransformation(new Transformation(new Vector3f(),new Quaternionf(),new Vector3f(scale),new Quaternionf()));
     }
@@ -352,6 +360,9 @@ public final class JobModule implements Listener {
         if(target==null||!target.getWorld().equals(p.getWorld())){clearMarker(s);return;}
         double distance=target.distance(p.getLocation());
         // Private directional dots near the player, even while the destination is far away.
+        if(distance<=3 && s.physical==null){
+            p.spawnParticle(Particle.END_ROD,outward(point,.26),3,.14,.12,.14,.008);
+        }
         if(distance>3){
             Location origin=p.getLocation().add(0,1.05,0);
             org.bukkit.util.Vector direction=target.toVector().subtract(origin.toVector()).normalize();
@@ -388,7 +399,7 @@ public final class JobModule implements Listener {
             else finish(p,s,true,System.nanoTime(),"");return;
         }
         JobMenu menu=new JobMenu(s);
-        String title=switch(s.site.type){case MINE->"§8Kopalnia • Odkrywaj kamień";case WAREHOUSE->"§8Magazyn • Sortuj paczki";case TRASH->"§8Śmieciarz • Segregacja";case CLEANER->"§8Sprzątanie • Usuń brud";default->throw new IllegalStateException();};
+        String title=switch(s.site.type){case MINE->"§8Kopalnia • Odkrywaj kamień";case WAREHOUSE->"§8Magazyn • Sortuj paczki";case TRASH->"§8♻ Sortownia  §2• §8Wybierz pojemnik";case CLEANER->"§8Sprzątanie • Usuń brud";default->throw new IllegalStateException();};
         menu.inv=Bukkit.createInventory(menu,27,title);render(menu);p.openInventory(menu.inv);
     }
     private void render(JobMenu menu){
@@ -413,6 +424,7 @@ public final class JobModule implements Listener {
         }else if(q.type==Type.TRASH){
             Material[] trash={Material.PAPER,Material.GLASS_BOTTLE,Material.ROTTEN_FLESH};
             String[] names={"Papier","Szkło","Odpady zmieszane"};
+            for(int i=0;i<6;i++)inv.setItem(19+i+(i>=3?1:0),icon(i<q.progress()?Material.LIME_STAINED_GLASS_PANE:Material.BLACK_STAINED_GLASS_PANE,i<q.progress()?"§a✓ Posortowano":"§7Do sortowania"));
             if(!q.complete())inv.setItem(4,icon(trash[q.value(q.progress())],"§f"+names[q.value(q.progress())],"§7Wybierz odpowiedni pojemnik"));
             inv.setItem(10,icon(Material.BLUE_WOOL,"§bPAPIER"));inv.setItem(13,icon(Material.GREEN_WOOL,"§aSZKŁO"));inv.setItem(16,icon(Material.GRAY_WOOL,"§7ZMIESZANE"));
         }else{
@@ -502,7 +514,16 @@ public final class JobModule implements Listener {
             if(s.type==Type.MINE||s.type==Type.CLEANER||s.type==Type.WAREHOUSE)
                 session.physical=new PhysicalWork(s.type==Type.MINE?PhysicalWork.Kind.ORE:s.type==Type.CLEANER?PhysicalWork.Kind.LITTER:PhysicalWork.Kind.CRATE);
             bar.addPlayer(p);update(p,session,now);
-            tell(p,"§aZadanie rozpoczęte! §7"+instruction(session));
+            tell(p,accent(s.type)+"§l"+s.type.title+" §8› §f"+instruction(session));
+            String tip=switch(s.type){
+                case DINO->"PPM na produkcie z towarem w ręce";
+                case MINE->"Rozbij złoża wydanym kilofem";
+                case WAREHOUSE->"Klikaj skrzynie, potem dostarcz ładunek";
+                case CLEANER->"Zbierz odpady miotłą";
+                case TRASH->"PPM na kompostowniku";
+                case COURIER->"Podążaj za światłami i kliknij cel";
+            };
+            p.sendTitle(accent(s.type)+"§l"+s.type.title,"§f"+tip,3,28,6);
             p.playSound(p.getLocation(),Sound.BLOCK_NOTE_BLOCK_PLING,.45f,1.3f);
         }catch(RuntimeException ex){sessions.remove(p.getUniqueId());bar.removeAll();clearMarker(session);if(session.physical!=null)session.physical.clear();recover(p);throw ex;}
     }
@@ -513,7 +534,7 @@ public final class JobModule implements Listener {
             case WAREHOUSE->"Odnieś "+itemName(s.target.item)+" do strefy odkładania";
             case COURIER->"Dostarcz przesyłkę do celu";
             case MINE->"Wykop złoża "+(s.physical==null?0:s.physical.total()-s.physical.remaining())+"/3";
-            case TRASH->"Posegreguj 6 odpadów";
+            case TRASH->"Posegreguj odpady "+(s.puzzle==null?0:s.puzzle.progress())+"/6";
             case CLEANER->"Zbierz śmieci "+(s.physical==null?0:s.physical.total()-s.physical.remaining())+"/6";
         };
     }
@@ -521,10 +542,23 @@ public final class JobModule implements Listener {
         int left=remaining(s.deadline,now);
         Location loc=s.next().location();
         String distance=s.site.type!=Type.DINO&&loc!=null&&loc.getWorld().equals(p.getWorld())?" | "+(int)Math.ceil(loc.distance(p.getLocation()))+" m":"";
-        s.bar.setTitle("§b"+instruction(s)+" §8| §f"+left+" s"+distance);
+        if(left!=s.lastSecond){
+            s.lastSecond=left;
+            if(left>0&&left<=3)p.playSound(p.getLocation(),Sound.BLOCK_NOTE_BLOCK_HAT,.32f,1.7f);
+        }
+        s.bar.setTitle(accent(s.site.type)+"§l"+s.site.type.title+"  §8│  §f"+instruction(s)
+            +"  §8│  "+(left<=5?"§c":left<=10?"§e":"§a")+left+" s§7"+distance);
         s.bar.setProgress(Math.max(0,Math.min(1,(s.deadline-now)/(double)(s.site.pay.seconds()*SECOND))));
-        s.bar.setColor(left<=5?BarColor.RED:left<=10?BarColor.YELLOW:BarColor.BLUE);
+        s.bar.setColor(left<=5?BarColor.RED:left<=10?BarColor.YELLOW:switch(s.site.type){
+            case DINO,TRASH->BarColor.GREEN;case CLEANER->BarColor.PINK;
+            case WAREHOUSE,COURIER->BarColor.YELLOW;case MINE->BarColor.BLUE;
+        });
         if(s.site.type!=Type.DINO)guide(p,s,now);
+        else if(loc!=null&&loc.getWorld().equals(p.getWorld())&&loc.distanceSquared(p.getLocation())<16
+                &&now-s.lastHint>450_000_000L){
+            s.lastHint=now;
+            p.spawnParticle(Particle.VILLAGER_HAPPY,outward(s.target,.3),3,.14,.12,.14,0);
+        }
         if(s.physical!=null)s.physical.update(plugin,p,Objects.requireNonNull(s.next().location()),s.next().item);
     }
     private void finish(Player p,Session s,boolean success,long now,String reason){
@@ -546,7 +580,12 @@ public final class JobModule implements Listener {
                 catch(RuntimeException e){economy.set(p,oldBalance);type.setScore(oldType);all.setScore(oldAll);throw e;}
                 streaks.put(p.getUniqueId(),new Streak(s.site.id,streak,now));
                 tell(p,"§a+ "+reward+" PLN §8| §7Seria: §f"+streak+" §8| §7Saldo: §a"+economy.balance(p)+" PLN");
-                p.sendTitle("§a§lZADANIE WYKONANE","§f+"+reward+" PLN",5,40,10);
+                String done=switch(s.site.type){
+                    case DINO->"TOWAR NA PÓŁCE";case MINE->"ZŁOŻA WYDOBYTE";
+                    case COURIER->"PACZKA DOSTARCZONA";case CLEANER->"TEREN CZYSTY";
+                    case TRASH->"ODPADY POSORTOWANE";case WAREHOUSE->"ŁADUNEK ODŁOŻONY";
+                };
+                p.sendTitle(accent(s.site.type)+"§l"+done,"§a§l+"+reward+" PLN  §8•  §fSeria §e×"+streak,3,28,8);
                 p.playSound(p.getLocation(),Sound.ENTITY_EXPERIENCE_ORB_PICKUP,.5f,1.1f);
                 p.spawnParticle(Particle.VILLAGER_HAPPY,p.getLocation().add(0,1.2,0),12,.4,.4,.4,0);
                 refreshRanks();
@@ -589,7 +628,7 @@ public final class JobModule implements Listener {
             if(s==null)throw new IllegalArgumentException("Najpierw rozpocznij pracę.");
             if(!active(p,s,now))return;
             boolean correct=s.next().id.equals(id)||s.site.type==Type.DINO&&point.item==s.target.item&&validTarget(s.start,point,Role.TARGET);
-            if(!correct){tell(p,"§cTo nie jest Twój punkt. §7"+instruction(s));return;}
+            if(!correct){p.playSound(p.getLocation(),Sound.BLOCK_NOTE_BLOCK_BASS,.28f,.8f);tell(p,"§cTo nie jest Twój punkt. §7"+instruction(s));return;}
             if(s.equipment!=null&&!matchesCargo(p.getInventory().getItemInMainHand(),s)){
                 tell(p,"§eTrzymaj wydany towar w głównej ręce.");return;
             }
@@ -616,7 +655,7 @@ public final class JobModule implements Listener {
         if(s.site.type==Type.WAREHOUSE&&!s.collected){
             int slot=emptyHotbar(p);if(slot<0){tell(p,"§cZwolnij slot i kliknij punkt odbioru.");return;}
             s.equipment=Material.CHEST;giveCargo(p,s,slot);
-            s.physical.clear();s.physical=null;s.collected=true;clearMarker(s);tell(p,"§aSkrzynie załadowane. Odnieś skrzynię do celu.");
+            p.playSound(p.getLocation(),Sound.BLOCK_CHEST_CLOSE,.45f,1.2f);s.physical.clear();s.physical=null;s.collected=true;clearMarker(s);tell(p,"§aSkrzynie załadowane. Odnieś skrzynię do celu.");
         }else finish(p,s,true,now,"");
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void interact(PlayerInteractEntityEvent e){click(e);}
@@ -642,7 +681,13 @@ public final class JobModule implements Listener {
     private static Player player(CommandSender sender){if(sender instanceof Player p)return p;throw new IllegalArgumentException("Komenda wymaga gracza.");}
     private boolean enabled(Site s){return plugin.getConfig().getBoolean("modules.jobs",true)&&plugin.getConfig().getBoolean("jobs.enabled."+s.id,true);}
     public String activity(Player p){Session s=sessions.get(p.getUniqueId());return s==null?null:s.site.type.title;}
-    public void settingsChanged(){for(Player p:Bukkit.getOnlinePlayers()){Session s=sessions.get(p.getUniqueId());if(s!=null&&!enabled(s.site))cancel(p,"Praca wyłączona.");}}
+    public void settingsChanged(){
+        for(World world:Bukkit.getWorlds())for(TextDisplay sign:world.getEntitiesByClass(TextDisplay.class)){
+            String key=pointId(sign);
+            Point point=key==null?null:points.get(key);
+            if(point!=null&&point.role==Role.START)format(sign,point,label(point),.48f);
+        }
+        for(Player p:Bukkit.getOnlinePlayers()){Session s=sessions.get(p.getUniqueId());if(s!=null&&!enabled(s.site))cancel(p,"Praca wyłączona.");}}
     private int defaultAverage(Site s){return Math.max(1,Math.min(100000,s.pay.base()+s.pay.seconds()/2*s.pay.bonus()));}
     private int average(Site s){return Math.max(1,Math.min(100000,plugin.getConfig().getInt("jobs.average."+s.id,defaultAverage(s))));}
     public List<pl.gandus.snnc.admin.Option> adminOptions(){

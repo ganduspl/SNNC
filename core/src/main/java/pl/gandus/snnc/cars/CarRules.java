@@ -22,6 +22,9 @@ final class CarRules {
     static double fuel(double liters,double distance,int consumption){return Math.max(0,liters-Math.max(0,distance)*consumption/1000d);}
     static int cost(double missing,int perUnit){return (int)Math.ceil(Math.max(0,missing)*perUnit-1e-8);}
     // Signed speed (km/h); rates in km/h per second, tick = 0.05s.
+    static double accelerationFor(Model model,int percent){
+        return model.acceleration*1.10*Math.max(50,Math.min(200,percent))/100.0;
+    }
     static double drive(double v,double throttle,boolean brake,double limit,double acceleration,boolean powered){
         throttle=clamp(throttle,-1,1);limit=clamp(limit,0,250);
         double drag=.55+Math.abs(v)*.023;

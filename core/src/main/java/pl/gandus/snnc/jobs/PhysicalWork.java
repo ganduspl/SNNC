@@ -90,9 +90,16 @@ final class PhysicalWork {
             p.playSound(effect,kind==Kind.ORE?Sound.BLOCK_STONE_BREAK:kind==Kind.LITTER?Sound.ITEM_BRUSH_BRUSHING_GENERIC:Sound.BLOCK_CHEST_OPEN,.5f,1f);
             if(kind==Kind.ORE)p.spawnParticle(Particle.BLOCK_CRACK,effect,12,.3,.3,.3,.02,n.material.createBlockData());
             else p.spawnParticle(Particle.CLOUD,effect,5,.25,.12,.25,.02);
-            if(progress.left(n.index)==0)n.clear();
+            if(progress.left(n.index)==0){
+                n.clear();
+                p.spawnParticle(Particle.VILLAGER_HAPPY,effect,5,.2,.13,.2,0);
+                p.playSound(effect,Sound.BLOCK_NOTE_BLOCK_PLING,.28f,1.1f+.12f*(total()-remaining()));
+            }
             else if(kind==Kind.ORE)for(Entity visual:n.visuals)if(visual instanceof BlockDisplay d){
-                float scale=.56f+.10f*progress.left(n.index);d.setTransformation(new Transformation(new Vector3f(),new Quaternionf(),new Vector3f(scale),new Quaternionf()));
+                float scale=.56f+.10f*progress.left(n.index);
+                float inset=(.86f-scale)/2;
+                d.setInterpolationDelay(0);d.setInterpolationDuration(3);
+                d.setTransformation(new Transformation(new Vector3f(inset,0,inset),new Quaternionf(),new Vector3f(scale),new Quaternionf()));
             }
             return true;
         }

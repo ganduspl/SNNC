@@ -374,7 +374,7 @@ public final class CarModule implements Listener {
             boolean drifting=driver&&keys.brake()&&Math.abs(keys.side())>.1&&r.kmh>=25&&Math.abs(r.vertical)<.01;
             r.slip=slip(r.slip,r.kmh,keys.side(),drifting,r.car.grip);
             double throttle=drifting?0:keys.forward();
-            r.kmh=drive(r.kmh,throttle,keys.brake()&&!drifting,max,m.acceleration*1.10*(1+.18*r.car.engine),driver&&canDrive(r.car.fuel,r.car.condition));
+            r.kmh=drive(r.kmh,throttle,keys.brake()&&!drifting,max,CarRules.accelerationFor(m,cfg("acceleration-percent",115,50,200))*(1+.18*r.car.engine),driver&&canDrive(r.car.fuel,r.car.condition));
             if(drifting)r.kmh=Math.max(0,r.kmh-.31);
             double nextYaw=(r.yaw+steering(r.kmh,keys.side())*(drifting?1.7:1+.04*r.car.grip))%360;
             Location rotated=l.clone();rotated.setYaw((float)nextYaw);
@@ -489,7 +489,7 @@ public final class CarModule implements Listener {
             int pos=0;int[] showroom={10,12,14,16,19,21,23,25,28,30,32,34};
             i.setItem(4,icon(Material.BOOK,"§b§lSALON  §8/  §fOferta","§7Wybierz model, aby zobaczyć cenę.","§7Zakupu dokonasz przy sprzedawcy."));
             for(Model model:Arrays.stream(Model.values()).sorted(Comparator.comparingInt(this::price)).toList())if(available(model)){
-                int slot=showroom[pos++];m.items.put(slot,model.name());i.setItem(slot,icon(modelIcon(model),"§b§l"+model.title,"§8"+(FuelRules.diesel(model)?"DIESEL":"BENZYNA")+"  •  "+model.tank+" L"," ","§7Prędkość  §f"+speed(model)+" km/h","§7Przyspieszenie  §f"+String.format(Locale.ROOT,"%.1f",model.acceleration*1.10)+" km/h/s"," ",(economy.balance(p)>=price(model)?"§a":"§c")+String.format(Locale.FRANCE,"%,d",price(model))+" PLN","§eLPM  §fKup samochód"));
+                int slot=showroom[pos++];m.items.put(slot,model.name());i.setItem(slot,icon(modelIcon(model),"§b§l"+model.title,"§8"+(FuelRules.diesel(model)?"DIESEL":"BENZYNA")+"  •  "+model.tank+" L"," ","§7Prędkość  §f"+speed(model)+" km/h","§7Przyspieszenie  §f"+String.format(Locale.ROOT,"%.1f",CarRules.accelerationFor(model,cfg("acceleration-percent",115,50,200)))+" km/h/s"," ",(economy.balance(p)>=price(model)?"§a":"§c")+String.format(Locale.FRANCE,"%,d",price(model))+" PLN","§eLPM  §fKup samochód"));
             }
             i.setItem(49,icon(Material.CHEST,"§bOtwórz garaż","§7Twoje zakupione auta"));
         }else{
@@ -564,6 +564,7 @@ public final class CarModule implements Listener {
     public List<Option> adminOptions(){
         List<Option> out=new ArrayList<>();out.add(plugin.booleanOption("cars.salon-enabled","Salon — otwarty",true));
         out.add(plugin.numberOption("cars.repair-price","Naprawa PLN/%",12,0,100000));
+        out.add(plugin.numberOption("cars.acceleration-percent","Przyspieszenie wszystkich aut (%)",115,50,200));
         out.add(plugin.numberOption("cars.grip-price","Przyczepność — PLN za poziom",1200,0,1000000));out.add(plugin.numberOption("cars.paint-price","Lakier — PLN",350,0,1000000));out.add(plugin.numberOption("cars.exhaust-price","Wydech — PLN",750,0,1000000));out.add(plugin.numberOption("cars.engine-price","Silnik — PLN / poziom",3500,0,1000000));out.add(plugin.numberOption("cars.spoiler-price","Spoiler — PLN",800,0,1000000));out.add(plugin.numberOption("cars.neon-price","Neon — PLN",1000,0,1000000));
         out.add(plugin.numberOption("cars.consumption","Litry / 1000 bloków",16,1,200));out.add(plugin.numberOption("cars.max-owned","Limit aut na gracza",8,1,28));
         out.add(plugin.numberOption("cars.max-active","Limit aktywnych aut",16,1,ACTIVE_CAP));out.add(plugin.numberOption("cars.park-timeout","Auto powraca do garażu po (s)",120,10,1800));
