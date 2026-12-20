@@ -47,6 +47,7 @@ public class RpRulesTest {
         check(maxUses(Kind.JOINT)>1&&maxUses(Kind.CIGARETTE)>1);
         check(effectTicks(Kind.JOINT,1)>effectTicks(Kind.VAPE,1));
         check(effectTicks(Kind.BLINKER,1)>effectTicks(Kind.VAPE,1));
+        check(shop(Kind.BLINKER_BOROWKA));check(effectTicks(Kind.BLINKER_BOROWKA,1)==2400);check(effectTicks(Kind.BLINKER_BOROWKA,4)==2400);
         System.out.println("RpRulesTest OK: "+checks+" checks");
     }
 }

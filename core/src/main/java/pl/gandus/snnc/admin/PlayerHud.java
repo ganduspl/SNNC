@@ -39,12 +39,12 @@ public final class PlayerHud implements Listener {
     }
     private View create(Player p){
         Scoreboard sb=manager.getNewScoreboard();
-        Objective o=sb.registerNewObjective("snnc_hud","dummy","§b§lSNNC §8• §fCITY");
+        Objective o=sb.registerNewObjective("snnc_hud","dummy","§b§lJędrzejowice");
         o.setDisplaySlot(DisplaySlot.SIDEBAR);
         List<Team> lines=new ArrayList<>();
-        for(int i=0;i<8;i++){
+        for(int i=0;i<5;i++){
             String entry=ChatColor.values()[i].toString()+ChatColor.RESET;
-            Team t=sb.registerNewTeam("snnc_line_"+i);t.addEntry(entry);o.getScore(entry).setScore(8-i);lines.add(t);
+            Team t=sb.registerNewTeam("snnc_line_"+i);t.addEntry(entry);o.getScore(entry).setScore(5-i);lines.add(t);
         }
         View v=new View(p.getScoreboard(),sb,lines);p.setScoreboard(sb);return v;
     }
@@ -55,19 +55,16 @@ public final class PlayerHud implements Listener {
         if(p.getScoreboard()!=v.own)return;
         long jail=core.jailSeconds(p);
         String[] line={"§7Saldo: §a"+money(score(p,"pieniadze")),
-            "§7Praca: §f"+shortText(activity,24),
-            "§7Prace legalne: §a"+money(score(p,"job_all")),
-            "§7Kasyno: "+(score(p,"cas_profit")>=0?"§a":"§c")+money(score(p,"cas_profit")),
+            jail>0?"§cAreszt: §f"+jail+" s":"§7Praca: §f"+shortText(activity,24),
             "§7Creative: "+rental(p,"cr",core.creativeEnabled()),
             "§7WorldEdit: "+rental(p,"we",core.worldEditEnabled()),
-            jail>0?"§cAreszt: §f"+jail+" s":"§7Ping: §f"+Math.max(0,p.getPing())+" ms",
             "§7Online: §b"+visible(p)+"/"+Bukkit.getMaxPlayers()};
         for(int i=0;i<line.length;i++)if(!line[i].equals(v.lines.get(i).getPrefix()))v.lines.get(i).setPrefix(line[i]);
     }
     private int visible(Player p){return (int)Bukkit.getOnlinePlayers().stream().filter(p::canSee).count();}
     private void updateTab(Player p,String activity){
         Tab t=tabs.computeIfAbsent(p.getUniqueId(),id->new Tab(p));
-        String h="\n§b§lSNNC CITY\n§7Gracze online: §f"+visible(p)+"§7/§f"+Bukkit.getMaxPlayers()+"   §8|   §7Ping: §f"+Math.max(0,p.getPing())+" ms\n";
+        String h="\n§b§lJędrzejowice\n§7Gracze online: §f"+visible(p)+"§7/§f"+Bukkit.getMaxPlayers()+"   §8|   §7Ping: §f"+Math.max(0,p.getPing())+" ms\n";
         String f="\n§7Twoje saldo: §a"+money(score(p,"pieniadze"))+"   §8|   §7Praca: §f"+activity+"\n§7Creative: "+rental(p,"cr",core.creativeEnabled())+"  §8|  §7WorldEdit: "+rental(p,"we",core.worldEditEnabled())+"\n§7Tryb: §f"+p.getGameMode().name()+"  §8|  §7Czas gry: §f"+(p.getStatistic(Statistic.PLAY_ONE_MINUTE)/72000)+" h "+(p.getStatistic(Statistic.PLAY_ONE_MINUTE)/1200%60)+" min\n";
         if(!Objects.equals(t.header,h)||!Objects.equals(t.footer,f)){p.setPlayerListHeaderFooter(h,f);t.header=h;t.footer=f;}
     }

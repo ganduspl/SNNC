@@ -38,8 +38,9 @@ public final class RpModule implements Listener {
     private static final int CAP=20000, STOCK_LIMIT=48;
     private static final LegacyComponentSerializer COLORS=LegacyComponentSerializer.legacySection();
     private final JavaPlugin plugin;private final Economy economy;private final File file;
-    private final NamespacedKey tokenKey,kitKey,previousKey,jailKey;
+    private final NamespacedKey tokenKey,kitKey,previousKey,jailKey,blueberryKey;
     private final Map<UUID,Token> tokens=new HashMap<>();
+    private final Map<UUID,UUID> ground=new HashMap<>();
     private final Map<UUID,Factory> factories=new HashMap<>();
     private final Map<UUID,Long> blockedHold=new HashMap<>(), lastMachineClick=new HashMap<>();
     private final Map<UUID,Hold> holds=new HashMap<>();
@@ -78,7 +79,7 @@ public final class RpModule implements Listener {
     }
     public RpModule(JavaPlugin plugin,Economy economy){
         this.plugin=plugin;this.economy=economy;file=new File(plugin.getDataFolder(),"underworld.yml");
-        tokenKey=new NamespacedKey(plugin,"rp_token");kitKey=new NamespacedKey(plugin,"rp_kit");previousKey=new NamespacedKey(plugin,"rp_mode");jailKey=new NamespacedKey(plugin,"rp_jail_until");
+        tokenKey=new NamespacedKey(plugin,"rp_token");kitKey=new NamespacedKey(plugin,"rp_kit");previousKey=new NamespacedKey(plugin,"rp_mode");jailKey=new NamespacedKey(plugin,"rp_jail_until");blueberryKey=new NamespacedKey(plugin,"rp_blueberry_deadline");
         load();Bukkit.getPluginManager().registerEvents(this,plugin);
         for(Player p:Bukkit.getOnlinePlayers())recover(p);
         ticker=Bukkit.getScheduler().runTaskTimer(plugin,this::pulse,10,10);
@@ -107,12 +108,15 @@ public final class RpModule implements Listener {
                 if(uses<1||uses>maxUses(kind))throw new IllegalArgumentException("Nieważna trwałość tokenu");
                 tokens.put(UUID.fromString(id),new Token(UUID.fromString(y.getString(k+"owner")),kind,uses));
             }
+            var drops=y.getConfigurationSection("ground");
+            if(drops!=null)for(String id:drops.getKeys(false)){UUID uuid=UUID.fromString(id);if(tokens.containsKey(uuid))ground.put(uuid,UUID.fromString(drops.getString(id)));}
             if(tokens.size()>CAP)throw new IllegalArgumentException("Za dużo tokenów");
         }catch(Exception e){throw new IllegalStateException("Nie wczytano underworld.yml; plik pozostawiono.",e);}
     }
     private void save(){
         YamlConfiguration y=new YamlConfiguration();writeAnchor(y,"zone",zone);writeAnchor(y,"dealer",dealer);writeAnchor(y,"jail",jail);writeAnchor(y,"exit",exit);y.set("radius",radius);y.set("item-uses-version",2);
         tokens.forEach((id,t)->{y.set("tokens."+id+".owner",t.owner.toString());y.set("tokens."+id+".kind",t.kind.name());y.set("tokens."+id+".remaining",t.remaining);});
+        ground.forEach((id,entity)->{if(tokens.containsKey(id))y.set("ground."+id,entity.toString());});
         Path tmp=file.toPath().resolveSibling("underworld.yml.tmp");
         try{Files.createDirectories(file.toPath().getParent());y.save(tmp.toFile());try{Files.move(tmp,file.toPath(),StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);}catch(AtomicMoveNotSupportedException e){Files.move(tmp,file.toPath(),StandardCopyOption.REPLACE_EXISTING);}}
         catch(IOException e){throw new IllegalStateException("Zapis podziemia nieudany.",e);}
@@ -151,7 +155,7 @@ public final class RpModule implements Listener {
     private static Material material(Kind k){return switch(k){
         case POWER->Material.REDSTONE_BLOCK;case REACTOR->Material.IRON_BLOCK;case PLANTER->Material.FLOWER_POT;
         case CRYSTAL->Material.AMETHYST_SHARD;case HERB->Material.FERN;
-        case VAPE,VAPE_RED->Material.CARROT_ON_A_STICK;case VAPE_BLUE,BLINKER->Material.WARPED_FUNGUS_ON_A_STICK;
+        case VAPE,VAPE_RED->Material.CARROT_ON_A_STICK;case VAPE_BLUE,BLINKER,BLINKER_BOROWKA->Material.WARPED_FUNGUS_ON_A_STICK;
         case MIST->Material.LIGHT_BLUE_DYE;case SPARK->Material.PURPLE_DYE;
         case ROLLER->Material.STONECUTTER;case FINISHER->Material.COPPER_BLOCK;case SOIL->Material.DIRT;
         case SEED->Material.WHEAT_SEEDS;case WATER->Material.WATER_BUCKET;case CELL->Material.PRISMARINE_CRYSTALS;
@@ -161,7 +165,7 @@ public final class RpModule implements Listener {
         case BATCH->"Zamknięty wsad";case CRYSTAL->"Meta";case HERB->"Krzak marihuany";case ROLLER->"Maszynka do jointów";case JOINT->"Joint";
         case SOIL->"Ziemia";case SEED->"Nasiona";case WATER->"Woda";case CELL->"Wkład A";case CATALYST->"Wkład B";
         case VAPE->"E-papieros Classic";case VAPE_RED->"E-papieros Red";case VAPE_BLUE->"E-papieros Blue";
-        case BLINKER->"Blinker";case CIGARETTE->"Papieros";case MIST,SPARK->"Stary liquid";};}
+        case BLINKER->"Blinker";case BLINKER_BOROWKA->"Blinker Mistyczna Borówka";case CIGARETTE->"Papieros";case MIST,SPARK->"Stary liquid";};}
     private static String jobName(Job j){return j==Job.GROW?"Sprzedawca marihuany":"Producent mety";}
     private ItemStack item(Kind k,UUID id,NamespacedKey key){
         ItemStack item=new ItemStack(material(k));ItemMeta meta=item.getItemMeta();
@@ -171,6 +175,7 @@ public final class RpModule implements Listener {
             meta.setLore(List.of("§7Przytrzymaj PPM — puść, aby zakończyć","§bPozostało: §f"+t.remaining+" / "+maxUses(k),"§8Identyfikator serwerowy"));
             if(meta instanceof Damageable d&&item.getType().getMaxDurability()>0)d.setDamage(durabilityDamage(item.getType().getMaxDurability(),t.remaining,maxUses(k)));
         }else meta.setLore(List.of(k==Kind.BATCH?"§7PPM na przetwornik":kit(k)?"§7PPM na podłogę — rozstaw":k==Kind.HERB?"§7Sprzedaj lub przetwórz w maszynce":k==Kind.CRYSTAL?"§7Tylko sprzedaż u dealera":k==Kind.CIGARETTE?"§7PPM — jednorazowe użycie":k==Kind.MIST||k==Kind.SPARK?"§7Oddaj dealerowi":"§7PPM — użyj lub sprzedaj u dealera","§8Identyfikator serwerowy"));
+        if(k==Kind.BLINKER_BOROWKA){List<String> lore=new ArrayList<>(meta.getLore());lore.add("§cKlątwa: śmierć postaci po 30 s");meta.setLore(lore);}
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);meta.getPersistentDataContainer().set(key,PersistentDataType.STRING,id.toString());item.setItemMeta(meta);return item;
     }
     private UUID id(ItemStack stack,NamespacedKey key){
@@ -191,7 +196,7 @@ public final class RpModule implements Listener {
     }
     private Token validate(Player p,ItemStack stack){
         UUID id=id(stack,tokenKey);Token t=tokens.get(id);
-        if(t==null||!t.owner.equals(p.getUniqueId())||stack.getAmount()!=1||(stack.getType()!=material(t.kind)&&!(t.kind==Kind.VAPE&&stack.getType()==Material.BLAZE_ROD)))throw new IllegalArgumentException("Nieważny przedmiot lub inny właściciel.");
+        if(t==null||ground.containsKey(id)||!t.owner.equals(p.getUniqueId())||stack.getAmount()!=1||(stack.getType()!=material(t.kind)&&!(t.kind==Kind.VAPE&&stack.getType()==Material.BLAZE_ROD)))throw new IllegalArgumentException("Nieważny przedmiot lub inny właściciel.");
         return t;
     }
     private Token consume(Player p,ItemStack stack){
@@ -373,7 +378,7 @@ public final class RpModule implements Listener {
             Location l=current.getEyeLocation();org.bukkit.util.Vector v=l.getDirection();
             Location at=l.clone().add(v.clone().multiply(.7+step*.25));
             current.getWorld().spawnParticle(Particle.CLOUD,at,4+units*2,.10+step*.035,.11,.10+step*.035,.015);
-            Color tint=switch(kind){case VAPE_RED->Color.fromRGB(235,100,95);case VAPE_BLUE->Color.fromRGB(85,185,235);case BLINKER->Color.fromRGB(175,115,235);default->null;};
+            Color tint=switch(kind){case VAPE_RED->Color.fromRGB(235,100,95);case VAPE_BLUE->Color.fromRGB(85,185,235);case BLINKER,BLINKER_BOROWKA->Color.fromRGB(175,115,235);default->null;};
             if(tint!=null)current.getWorld().spawnParticle(Particle.REDSTONE,at,3,.12,.10,.12,0,new Particle.DustOptions(tint,.65f));
         },i*3L);}
         p.playSound(p.getLocation(),Sound.ITEM_FIRECHARGE_USE,.25f,.7f);
@@ -407,6 +412,13 @@ public final class RpModule implements Listener {
         try{save();}catch(RuntimeException ex){tokens.put(h.token,t);throw ex;}
         deleteCopies(p,h.token,tokenKey);if(left>0)p.getInventory().setItem(h.slot,item(t.kind,h.token,tokenKey));
         smoke(p,t.kind,units);
+        if(t.kind==Kind.BLINKER_BOROWKA){
+            p.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS,2400,0));
+            p.addPotionEffect(new PotionEffect(PotionEffectType.SLOW,2400,1));
+            if(!p.getPersistentDataContainer().has(blueberryKey,PersistentDataType.LONG))
+                p.getPersistentDataContainer().set(blueberryKey,PersistentDataType.LONG,System.currentTimeMillis()+30000);
+            p.playSound(p.getLocation(),Sound.ENTITY_WARDEN_HEARTBEAT,.7f,.8f);
+        }
         // Pure Minecraft status effects; not intended to represent real-world substances.
         p.addPotionEffect(new PotionEffect(PotionEffectType.CONFUSION,effectTicks(t.kind,units),0,false,false,true));
         p.sendActionBar(COLORS.deserialize(left==0?"§cPrzedmiot zużyty.":"§bZużyto "+units+" §8| §fPozostało "+left+"/"+maxUses(t.kind)));
@@ -467,7 +479,7 @@ public final class RpModule implements Listener {
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void wear(PlayerItemDamageEvent e){
         if(id(e.getItem(),tokenKey)!=null)e.setCancelled(true);
     }
-    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void drop(PlayerDropItemEvent e){if(tagged(e.getItemDrop().getItemStack()))e.setCancelled(true);}
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void drop(PlayerDropItemEvent e){if(id(e.getItemDrop().getItemStack(),kitKey)!=null)e.setCancelled(true);}
     private enum Page { HOME, JOBS, SHOP, GROW, LAB }
     private static final class MarketMenu implements InventoryHolder {
         Inventory inventory;Page page=Page.HOME;final Map<Integer,Kind> offers=new HashMap<>();
@@ -482,7 +494,7 @@ public final class RpModule implements Listener {
         String extra=kit(k)?(f==null?"§7Wybierz pracę":"§7Stanowiska: §f"+f.count(k)+"/"+stationLimit(k)):
                 supply(k)?(f==null?"§7Wybierz pracę":"§7Zapas: §f"+f.stock(k)+"/"+STOCK_LIMIT):
                 device(k)?"§7Trwałość: §f"+maxUses(k)+" użyć":description;
-        m.inventory.setItem(slot,menuIcon(material(k),"§f§l"+name(k), "§a"+price(k)+" PLN",restricted?description:extra,restricted?extra:"§7",allowed?"§eKliknij, aby kupić":"§cNajpierw wybierz właściwą pracę"));
+        m.inventory.setItem(slot,menuIcon(material(k),"§f§l"+name(k), "§a"+price(k)+" PLN",restricted?description:extra,restricted?extra:k==Kind.BLINKER_BOROWKA?description:"§7",allowed?"§eKliknij, aby kupić":"§cNajpierw wybierz właściwą pracę"));
         m.offers.put(slot,k);
     }
     private void openMenu(Player p){
@@ -513,7 +525,7 @@ public final class RpModule implements Listener {
             }
             case SHOP->{
                 offer(m,p,10,Kind.JOINT,"§7Gotowy produkt");offer(m,p,12,Kind.CRYSTAL,"§7Wyłącznie sprzedaż");offer(m,p,14,Kind.CIGARETTE,"§7Jednorazowy");
-                offer(m,p,19,Kind.VAPE,"");offer(m,p,21,Kind.VAPE_RED,"");offer(m,p,23,Kind.VAPE_BLUE,"");offer(m,p,25,Kind.BLINKER,"");
+                offer(m,p,19,Kind.VAPE,"");offer(m,p,21,Kind.VAPE_RED,"");offer(m,p,23,Kind.VAPE_BLUE,"");offer(m,p,25,Kind.BLINKER,"");offer(m,p,31,Kind.BLINKER_BOROWKA,"§cKlątwa: śmierć postaci po 30 s");
             }
             case GROW->{
                 offer(m,p,11,Kind.PLANTER,"§7Rozstaw na podłodze");offer(m,p,15,Kind.ROLLER,"§7Przetwarzanie krzaka");
@@ -572,20 +584,24 @@ public final class RpModule implements Listener {
             if(slot<0){tell(p,"§cZwolnij miejsce w ekwipunku.");return;}
             e.setCurrentItem(null);p.getInventory().setItem(slot,restored);return;
         }
-        if(tagged(e.getCurrentItem())||tagged(e.getCursor())){
-            boolean ownInventory=e.getView().getTopInventory().getType()==InventoryType.CRAFTING&&e.getClickedInventory() instanceof PlayerInventory;
-            if(!ownInventory||e instanceof InventoryCreativeEvent||e.getClick()==ClickType.MIDDLE||e.isShiftClick()||e.getClick()==ClickType.DROP||e.getClick()==ClickType.CONTROL_DROP||e.getClick()==ClickType.DOUBLE_CLICK||e.getClick()==ClickType.SWAP_OFFHAND)e.setCancelled(true);
-        }
-        if(e.getWhoClicked() instanceof Player p){
-            if(e.getHotbarButton()>=0&&tagged(p.getInventory().getItem(e.getHotbarButton())))e.setCancelled(true);
-            if(e.getClick()==ClickType.SWAP_OFFHAND&&tagged(p.getInventory().getItemInOffHand()))e.setCancelled(true);
-        }
+        if(e instanceof InventoryCreativeEvent)return;
+        if(!(e.getWhoClicked() instanceof Player p))return;
+        ItemStack hot=e.getHotbarButton()>=0?p.getInventory().getItem(e.getHotbarButton()):e.getClick()==ClickType.SWAP_OFFHAND?p.getInventory().getItemInOffHand():null;
+        if(!tagged(e.getCurrentItem())&&!tagged(e.getCursor())&&!tagged(hot))return;
+        boolean own=e.getClickedInventory() instanceof PlayerInventory;
+        boolean outside=e.getRawSlot()==-999;
+        boolean personal=Set.of(InventoryType.CRAFTING,InventoryType.CREATIVE).contains(e.getView().getTopInventory().getType());
+        if((!own&&!outside)||e.getClick()==ClickType.MIDDLE||e.getClick()==ClickType.DOUBLE_CLICK||e.isShiftClick()&&!personal)e.setCancelled(true);
+        if((outside||e.getClick()==ClickType.DROP||e.getClick()==ClickType.CONTROL_DROP)&&
+            (id(e.getCurrentItem(),kitKey)!=null||id(e.getCursor(),kitKey)!=null))e.setCancelled(true);
     }
-    @EventHandler(priority=EventPriority.HIGHEST) public void drag(InventoryDragEvent e){if(e.getView().getTopInventory().getHolder() instanceof MarketMenu||tagged(e.getOldCursor()))e.setCancelled(true);}
-    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void swap(PlayerSwapHandItemsEvent e){if(tagged(e.getMainHandItem())||tagged(e.getOffHandItem()))e.setCancelled(true);}
+    @EventHandler(priority=EventPriority.HIGHEST) public void drag(InventoryDragEvent e){
+        if(e.getView().getTopInventory().getHolder() instanceof MarketMenu||
+            tagged(e.getOldCursor())&&e.getRawSlots().stream().anyMatch(slot->slot<e.getView().getTopInventory().getSize()))e.setCancelled(true);
+    }
     @EventHandler public void join(PlayerJoinEvent e){recover(e.getPlayer());}
     @EventHandler public void quit(PlayerQuitEvent e){stop(e.getPlayer(),true);holds.remove(e.getPlayer().getUniqueId());blockedHold.remove(e.getPlayer().getUniqueId());lastMachineClick.remove(e.getPlayer().getUniqueId());}
-    @EventHandler public void death(PlayerDeathEvent e){holds.remove(e.getEntity().getUniqueId());blockedHold.remove(e.getEntity().getUniqueId());e.getDrops().removeIf(i->id(i,kitKey)!=null);stop(e.getEntity(),true);}
+    @EventHandler public void death(PlayerDeathEvent e){e.getEntity().getPersistentDataContainer().remove(blueberryKey);holds.remove(e.getEntity().getUniqueId());blockedHold.remove(e.getEntity().getUniqueId());e.getDrops().removeIf(i->id(i,kitKey)!=null);stop(e.getEntity(),true);}
     @EventHandler public void respawn(PlayerRespawnEvent e){if(jailed(e.getPlayer())&&jail!=null&&jail.location()!=null)e.setRespawnLocation(jail.location());}
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void movement(PlayerMoveEvent e){
         if(!jailed(e.getPlayer())||internalTeleport.contains(e.getPlayer().getUniqueId())||e.getTo()==null)return;
@@ -623,6 +639,8 @@ public final class RpModule implements Listener {
         long now=System.currentTimeMillis();
         for(Player p:Bukkit.getOnlinePlayers()){
             try{
+                Long deadline=p.getPersistentDataContainer().get(blueberryKey,PersistentDataType.LONG);
+                if(deadline!=null&&now>=deadline&&!p.isDead()){p.getPersistentDataContainer().remove(blueberryKey);p.setHealth(0);continue;}
                 sanitize(p);
                 if(jailed(p)){if(!jailEnabled()||jailUntil(p)<=now||jail==null||jail.location()==null){release(p);continue;}if(p.getGameMode()!=GameMode.ADVENTURE)setMode(p);if(!jail.near(p.getLocation(),5))tp(p,jail);p.sendActionBar(COLORS.deserialize("§cAreszt §8| §f"+((jailUntil(p)-now+999)/1000)+" s"));continue;}
                 Factory f=factories.get(p.getUniqueId());if(f==null)continue;
@@ -694,7 +712,7 @@ public final class RpModule implements Listener {
     private ItemStack canonical(Player p,ItemStack st,Set<UUID> seen){
         if(!tagged(st))return st;
         UUID token=id(st,tokenKey);Token t=tokens.get(token);
-        if(t!=null&&t.owner.equals(p.getUniqueId())&&(material(t.kind)==st.getType()||t.kind==Kind.VAPE&&st.getType()==Material.BLAZE_ROD)&&seen.add(token))return item(t.kind,token,tokenKey);
+        if(t!=null&&!ground.containsKey(token)&&t.owner.equals(p.getUniqueId())&&(material(t.kind)==st.getType()||t.kind==Kind.VAPE&&st.getType()==Material.BLAZE_ROD)&&seen.add(token))return item(t.kind,token,tokenKey);
         UUID kit=id(st,kitKey);Factory f=factories.get(p.getUniqueId());Kind k=f==null?null:f.kits.get(kit);
         if(k!=null&&material(k)==st.getType()&&seen.add(kit))return item(k,kit,kitKey);
         return null;
@@ -709,19 +727,72 @@ public final class RpModule implements Listener {
         }
         ItemStack cursor=p.getItemOnCursor();if(tagged(cursor)){ItemStack fixed=canonical(p,cursor,seen);if(!Objects.equals(cursor,fixed))p.setItemOnCursor(fixed);}
     }
-    @EventHandler(priority=EventPriority.HIGHEST) public void creativeClone(InventoryCreativeEvent e){
-        if(tagged(e.getCursor())||tagged(e.getCurrentItem())){e.setCancelled(true);if(e.getWhoClicked() instanceof Player p)Bukkit.getScheduler().runTask(plugin,()->{if(p.isOnline())sanitize(p);});}
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void creativeClone(InventoryCreativeEvent e){
+        if(!tagged(e.getCursor())||!(e.getWhoClicked() instanceof Player p))return;
+        if(!Set.of(InventoryType.CRAFTING,InventoryType.CREATIVE).contains(e.getView().getTopInventory().getType())||
+            !(e.getClickedInventory() instanceof PlayerInventory)&&e.getRawSlot()!=-999){e.setCancelled(true);return;}
+        Set<UUID> seen=new HashSet<>();
+        for(int i=0;i<p.getInventory().getSize();i++){
+            if(e.getClickedInventory() instanceof PlayerInventory&&i==e.getSlot())continue;
+            ItemStack item=p.getInventory().getItem(i);UUID a=id(item,tokenKey),b=id(item,kitKey);
+            if(a!=null)seen.add(a);if(b!=null)seen.add(b);
+        }
+        // Creative sends individual slot changes. A request to put an existing
+        // token in a different own slot is a MOVE, never a new copy.
+        boolean destination=e.getClickedInventory() instanceof PlayerInventory&&e.getSlot()>=0&&e.getSlot()<p.getInventory().getSize();
+        ItemStack fixed=canonical(p,e.getCursor(),destination?new HashSet<>():seen);
+        if(fixed==null||e.getRawSlot()==-999&&id(fixed,kitKey)!=null){e.setCancelled(true);return;}
+        if(destination){
+            UUID token=id(fixed,tokenKey),kit=id(fixed,kitKey);
+            for(int i=0;i<p.getInventory().getSize();i++)if(i!=e.getSlot()){
+                ItemStack other=p.getInventory().getItem(i);
+                if(token!=null&&token.equals(id(other,tokenKey))||kit!=null&&kit.equals(id(other,kitKey)))p.getInventory().setItem(i,null);
+            }
+        }
+        e.setCursor(fixed);
     }
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
+    public void itemSpawn(org.bukkit.event.entity.ItemSpawnEvent e){
+        ItemStack st=e.getEntity().getItemStack();if(!tagged(st))return;
+        UUID token=id(st,tokenKey);
+        if(!tokens.containsKey(token)){e.setCancelled(true);return;}
+        UUID entity=e.getEntity().getUniqueId(),old=ground.putIfAbsent(token,entity);
+        if(old!=null&&!old.equals(entity)){e.setCancelled(true);return;}
+        try{save();}catch(RuntimeException ex){if(old==null)ground.remove(token);e.setCancelled(true);plugin.getLogger().log(Level.WARNING,"Nie zapisano upuszczenia",ex);}
+    }
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
+    public void despawn(org.bukkit.event.entity.ItemDespawnEvent e){
+        UUID token=id(e.getEntity().getItemStack(),tokenKey);
+        if(token!=null&&e.getEntity().getUniqueId().equals(ground.get(token))){
+            Token old=tokens.remove(token);UUID entity=ground.remove(token);
+            try{save();}catch(RuntimeException ex){if(old!=null)tokens.put(token,old);ground.put(token,entity);plugin.getLogger().log(Level.WARNING,"Nie zapisano zniknięcia przedmiotu",ex);}
+        }
+    }
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
+    public void frameLock(PlayerInteractEntityEvent e){
+        if(e.getRightClicked() instanceof ItemFrame&&tagged(e.getHand()==EquipmentSlot.HAND?e.getPlayer().getInventory().getItemInMainHand():e.getPlayer().getInventory().getItemInOffHand()))e.setCancelled(true);
+    }
+    @EventHandler(ignoreCancelled=true) public void merge(org.bukkit.event.entity.ItemMergeEvent e){if(tagged(e.getEntity().getItemStack())||tagged(e.getTarget().getItemStack()))e.setCancelled(true);}
+    @EventHandler(ignoreCancelled=true) public void hopper(InventoryPickupItemEvent e){if(tagged(e.getItem().getItemStack()))e.setCancelled(true);}
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void pickup(EntityPickupItemEvent e){
         ItemStack st=e.getItem().getItemStack();if(!tagged(st))return;
         if(!(e.getEntity() instanceof Player p)){e.setCancelled(true);return;}
         UUID token=id(st,tokenKey);Token t=tokens.get(token);
         if(t==null){e.setCancelled(true);e.getItem().remove();return;}
-        if(!t.owner.equals(p.getUniqueId())){e.setCancelled(true);return;}
-        if(Arrays.stream(p.getInventory().getContents()).anyMatch(x->token.equals(id(x,tokenKey)))||token.equals(id(p.getItemOnCursor(),tokenKey))){e.setCancelled(true);e.getItem().remove();return;}
+        if(!t.owner.equals(p.getUniqueId())||st.getType()!=material(t.kind)||e.getRemaining()!=0){e.setCancelled(true);return;}
+        UUID entity=ground.get(token);
+        if(entity!=null&&!entity.equals(e.getItem().getUniqueId())){e.setCancelled(true);e.getItem().remove();return;}
+        if(Arrays.stream(p.getInventory().getContents()).anyMatch(x->token.equals(id(x,tokenKey)))||token.equals(id(p.getItemOnCursor(),tokenKey))){e.setCancelled(true);return;}
+        if(st.getAmount()!=1){e.setCancelled(true);e.getItem().setItemStack(item(t.kind,token,tokenKey));}
+    }
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void picked(EntityPickupItemEvent e){
+        UUID token=id(e.getItem().getItemStack(),tokenKey);
+        if(token==null||!(e.getEntity() instanceof Player p))return;
+        UUID old=ground.remove(token);
+        try{save();}catch(RuntimeException ex){if(old!=null)ground.put(token,old);plugin.getLogger().log(Level.WARNING,"Nie zapisano podniesienia",ex);}
         Bukkit.getScheduler().runTask(plugin,()->{if(p.isOnline())sanitize(p);});
     }
-    private Kind parseKind(String name){try{return Kind.valueOf(name.toUpperCase(Locale.ROOT));}catch(IllegalArgumentException ex){throw new IllegalArgumentException("Opcje: planter, roller, soil, seed, water, reactor, finisher, cell, catalyst, joint, crystal, vape, vape_red, vape_blue, blinker, cigarette.");}}
+    private Kind parseKind(String name){try{return Kind.valueOf(name.toUpperCase(Locale.ROOT));}catch(IllegalArgumentException ex){throw new IllegalArgumentException("Opcje: planter, roller, soil, seed, water, reactor, finisher, cell, catalyst, joint, crystal, vape, vape_red, vape_blue, blinker, blinker_borowka, cigarette.");}}
     public boolean command(CommandSender sender,String cmd,String[] a){
         try{
             Player p=player(sender);
@@ -761,7 +832,7 @@ public final class RpModule implements Listener {
         if(cmd.equals("czarnyrynek")&&sender.hasPermission(USE)){
             if(a.length==1)choices=List.of("start","stop","buy");
             if(a.length==2&&a[0].equals("start"))choices=List.of("lab","grow");
-            if(a.length==2&&a[0].equals("buy"))choices=List.of("planter","roller","soil","seed","water","reactor","finisher","cell","catalyst","joint","crystal","vape","vape_red","vape_blue","blinker","cigarette");
+            if(a.length==2&&a[0].equals("buy"))choices=List.of("planter","roller","soil","seed","water","reactor","finisher","cell","catalyst","joint","crystal","vape","vape_red","vape_blue","blinker","blinker_borowka","cigarette");
         }
         String pre=a[a.length-1].toLowerCase(Locale.ROOT);return choices.stream().filter(x->x.startsWith(pre)).toList();
     }

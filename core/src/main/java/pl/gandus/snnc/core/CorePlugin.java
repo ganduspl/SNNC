@@ -36,6 +36,7 @@ public final class CorePlugin extends JavaPlugin implements Listener {
     private RestartManager restart;
     private JobModule jobs;
     private RpModule rp;
+    private pl.gandus.snnc.music.MusicModule music;
     private AdminPanel adminPanel; private PlayerHud hud;
     @Override public void onEnable() {
         saveDefaultConfig();
@@ -64,6 +65,7 @@ public final class CorePlugin extends JavaPlugin implements Listener {
             try { rp=new RpModule(this,economy); }
             catch(RuntimeException e){getLogger().log(Level.SEVERE,"Podziemie niedostępne.",e);}
         }
+        try{music=new pl.gandus.snnc.music.MusicModule(this);}catch(RuntimeException ex){getLogger().log(Level.SEVERE,"Muzyka niedostępna.",ex);}
         adminPanel=new AdminPanel(this);
         if(economy!=null)hud=new PlayerHud(this);
         getLogger().info("SNNC-Core " + getDescription().getVersion() + " gotowy.");
@@ -91,6 +93,7 @@ public final class CorePlugin extends JavaPlugin implements Listener {
         if (!sender.hasPermission(ADMIN)) throw new IllegalArgumentException("Nie masz uprawnień.");
     }
     @Override public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
+        if(Set.of("music","musicadmin").contains(cmd.getName()))return music!=null&&music.command(sender,cmd.getName(),args);
         if(cmd.getName().equals("snncadmin"))return adminPanel.command(sender,args);
         if(cmd.getName().equals("hud"))return hud!=null&&sender instanceof Player p&&hud.command(p,args);
         if (cmd.getName().equals("snnctext")) return textEditor.command(sender,args);
@@ -176,6 +179,7 @@ public final class CorePlugin extends JavaPlugin implements Listener {
         return true;
     }
     @Override public List<String> onTabComplete(CommandSender sender, Command cmd, String alias, String[] args) {
+        if(Set.of("music","musicadmin").contains(cmd.getName()))return music==null?List.of():music.complete(sender,cmd.getName(),args);
         if(cmd.getName().equals("snncadmin"))return adminPanel.complete(sender,args);
         if(cmd.getName().equals("hud"))return List.of("on","off","toggle");
         if (cmd.getName().equals("snnctext")) return textEditor.complete(sender,args);
@@ -199,7 +203,7 @@ public final class CorePlugin extends JavaPlugin implements Listener {
         String prefix = args[args.length - 1].toLowerCase(Locale.ROOT);
         return options.stream().filter(x -> x.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();
     }
-    @Override public void onDisable() { if(hud!=null)hud.disable(); if(rp!=null)rp.disable(); if(jobs!=null)jobs.disable(); if(restart!=null)restart.stop(); if(casino!=null)casino.disable(); if (bank != null) bank.disable(); if (creative != null) creative.disable(); if(worldedit!=null)worldedit.disable(); }
+    @Override public void onDisable() { if(music!=null)music.disable(); if(hud!=null)hud.disable(); if(rp!=null)rp.disable(); if(jobs!=null)jobs.disable(); if(restart!=null)restart.stop(); if(casino!=null)casino.disable(); if (bank != null) bank.disable(); if (creative != null) creative.disable(); if(worldedit!=null)worldedit.disable(); }
     public boolean creativeEnabled(){return creative!=null&&creative.running();}
     public boolean worldEditEnabled(){return worldedit!=null&&worldedit.running();}
     public String activity(Player p){
@@ -238,7 +242,7 @@ public final class CorePlugin extends JavaPlugin implements Listener {
         switch(category){
             case 0->{
                 list.add(booleanOption("modules.bank","Bankomaty",true));list.add(booleanOption("modules.casino","Kasyno",true));
-                list.add(booleanOption("modules.jobs","Prace legalne",true));list.add(booleanOption("modules.rp","Czarny rynek",true));
+                list.add(booleanOption("modules.jobs","Prace legalne",true));list.add(booleanOption("modules.rp","Czarny rynek",true));list.add(booleanOption("modules.music","Muzyka NBS",true));
                 list.add(booleanOption("creative.enabled","Wypożyczalnia Creative",true));list.add(booleanOption("worldedit-rental.enabled","Wypożyczalnia WorldEdit",true));
             }
             case 1->{if(jobs!=null)list.addAll(jobs.adminOptions());}

@@ -6,6 +6,15 @@ author: ganduspl
 softdepend: [WorldEdit]
 description: Glowny plugin serwera SNNC - ekonomia i creative
 commands:
+  music:
+    description: Otworz odtwarzacz muzyki
+    usage: /music [id]
+    aliases: [muzyka]
+    permission: snnc.music.use
+  musicadmin:
+    description: Konfiguracja odtwarzaczy NBS
+    usage: /musicadmin <create|addall|add|play|pause|next|prev|volume|range|loop|reload|list|remove>
+    permission: snnc.music.admin
   snncadmin:
     description: Centralny panel administracyjny
     usage: /snncadmin [list|set <klucz> <wartosc>]
@@ -93,6 +102,10 @@ commands:
     usage: /rpadmin <zone|dealer|jail|exit|release|raid>
     permission: snnc.rp.admin
 permissions:
+  snnc.music.use:
+    default: true
+  snnc.music.admin:
+    default: op
   snnc.admin.settings:
     default: op
   snnc.hud.use:

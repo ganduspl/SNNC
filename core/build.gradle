@@ -93,3 +93,11 @@ tasks.register('adminTest', JavaExec) {
 }
 check.dependsOn adminTest
 test.dependsOn adminTest
+
+tasks.register('musicTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'pl.gandus.snnc.music.NbsSongTest'
+}
+check.dependsOn musicTest
+test.dependsOn musicTest

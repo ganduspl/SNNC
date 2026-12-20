@@ -33,6 +33,7 @@ worldedit-rental:
 
 # Centralny panel administracyjny /snncadmin.
 modules:
+  music: true
   bank: true
   casino: true
   jobs: true
