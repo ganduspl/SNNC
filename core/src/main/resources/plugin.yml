@@ -15,11 +15,6 @@ commands:
     description: Konfiguracja stacji paliw
     usage: /fueladmin [station|pump|cash|board|removeblock|remove|list]
     permission: snnc.fuel.admin
-  carshop:
-    description: Salon samochodowy
-    usage: /carshop
-    aliases: [salon, autoshop]
-    permission: snnc.cars.use
   garaz:
     description: Garaz pojazdow
     usage: /garaz

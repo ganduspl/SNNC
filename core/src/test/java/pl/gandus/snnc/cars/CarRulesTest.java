@@ -33,6 +33,11 @@ public class CarRulesTest {
     if(top!=180)throw new AssertionError("Top speed");
     if(steering(0,1)!=0||steering(30,1)>=0||steering(-30,1)<=0||steering(30,0)!=0)throw new AssertionError("Steering");
     if(!rectanglesOverlap(0,0,0,1,2,0,3.8,0,1,2)||rectanglesOverlap(0,0,0,1,2,0,4.2,0,1,2)||!rectanglesOverlap(0,0,90,1,2,2.4,0,0,1,2))throw new AssertionError("Vehicle collision bounds");
+    double loose=0,tight=0;
+    for(int t=0;t<25;t++){loose=slip(loose,65,1,true,0);tight=slip(tight,65,1,true,3);}
+    if(loose!=36||tight!=21||slip(0,0,1,true,0)!=0||slip(0,-35,1,true,0)!=0||slip(0,60,-1,true,0)>=0)throw new AssertionError("drift");
+    for(int t=0;t<10;t++){loose=slip(loose,65,0,false,0);tight=slip(tight,65,0,false,3);}
+    if(tight!=0||loose<=0)throw new AssertionError("grip recovery");
     System.out.println("CarRulesTest OK: "+(checks+18)+" checks");
   }
 }

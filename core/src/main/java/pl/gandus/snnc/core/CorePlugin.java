@@ -101,7 +101,7 @@ public final class CorePlugin extends JavaPlugin implements Listener {
     @Override public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
         if(cmd.getName().equals("paliwo"))return fuel!=null&&fuel.status(sender);
         if(cmd.getName().equals("fueladmin"))return fuel!=null&&fuel.command(sender,args);
-        if(Set.of("carshop","garaz","auto","caradmin").contains(cmd.getName()))return cars!=null&&cars.command(sender,cmd.getName(),args);
+        if(Set.of("garaz","auto","caradmin").contains(cmd.getName()))return cars!=null&&cars.command(sender,cmd.getName(),args);
         if(Set.of("discshop","particles","stopdisc","shopadmin").contains(cmd.getName()))return shops!=null&&shops.command(sender,cmd.getName(),args);
         if(Set.of("music","musicadmin").contains(cmd.getName()))return music!=null&&music.command(sender,cmd.getName(),args);
         if(cmd.getName().equals("snncadmin"))return adminPanel.command(sender,args);
@@ -190,7 +190,7 @@ public final class CorePlugin extends JavaPlugin implements Listener {
     }
     @Override public List<String> onTabComplete(CommandSender sender, Command cmd, String alias, String[] args) {
         if(cmd.getName().equals("fueladmin"))return fuel==null?List.of():fuel.complete(args);
-        if(Set.of("carshop","garaz","auto","caradmin").contains(cmd.getName()))return cars==null?List.of():cars.complete(sender,cmd.getName(),args);
+        if(Set.of("garaz","auto","caradmin").contains(cmd.getName()))return cars==null?List.of():cars.complete(sender,cmd.getName(),args);
         if(Set.of("discshop","particles","stopdisc","shopadmin").contains(cmd.getName()))return shops==null?List.of():shops.complete(sender,cmd.getName(),args);
         if(Set.of("music","musicadmin").contains(cmd.getName()))return music==null?List.of():music.complete(sender,cmd.getName(),args);
         if(cmd.getName().equals("snncadmin"))return adminPanel.complete(sender,args);
@@ -217,6 +217,7 @@ public final class CorePlugin extends JavaPlugin implements Listener {
         return options.stream().filter(x -> x.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();
     }
     @Override public void onDisable() { if(fuel!=null)fuel.disable(); if(cars!=null)cars.disable(); if(shops!=null)shops.disable(); if(music!=null)music.disable(); if(hud!=null)hud.disable(); if(rp!=null)rp.disable(); if(jobs!=null)jobs.disable(); if(restart!=null)restart.stop(); if(casino!=null)casino.disable(); if (bank != null) bank.disable(); if (creative != null) creative.disable(); if(worldedit!=null)worldedit.disable(); }
+    public boolean nearCarDealer(Player p){return shops!=null&&shops.nearCarDealer(p);}
     public void openCarShop(Player p){if(cars==null)throw new IllegalArgumentException("Salon niedostępny.");cars.openSalon(p);}
     public void openVehicleAdmin(Player p){if(cars==null)throw new IllegalArgumentException("Pojazdy niedostępne.");cars.openAdmin(p);}
     public boolean creativeEnabled(){return creative!=null&&creative.running();}

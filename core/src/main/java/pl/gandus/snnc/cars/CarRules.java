@@ -15,7 +15,7 @@ final class CarRules {
         LUXURY("Grand Touring",90000,152,70,6.2,1.20,2.27,2.18,10),
         TRUCK("Delivery Truck",42000,72,110,3.0,1.32,2.45,2.95,11);
         final String title;final int price,speed,tank,style;final double acceleration,width,length,height;
-        Model(String title,int price,int speed,int tank,double acceleration,double width,double length,double height,int style){this.title=title;this.price=price;this.speed=speed;this.tank=tank;this.acceleration=acceleration;this.width=width;this.length=length;this.height=height;this.style=style;}
+        Model(String title,int price,int speed,int tank,double acceleration,double width,double length,double height,int style){this.title=title;this.price=price;this.speed=(int)Math.round(speed*1.10);this.tank=tank;this.acceleration=acceleration;this.width=width;this.length=length;this.height=height;this.style=style;}
         String key(){return name().toLowerCase(java.util.Locale.ROOT);}
     }
     static double clamp(double n,double lo,double hi){if(!Double.isFinite(n))throw new IllegalArgumentException("Invalid value");return Math.max(lo,Math.min(hi,n));}
@@ -23,7 +23,7 @@ final class CarRules {
     static int cost(double missing,int perUnit){return (int)Math.ceil(Math.max(0,missing)*perUnit-1e-8);}
     // Signed speed (km/h); rates in km/h per second, tick = 0.05s.
     static double drive(double v,double throttle,boolean brake,double limit,double acceleration,boolean powered){
-        throttle=clamp(throttle,-1,1);limit=clamp(limit,0,220);
+        throttle=clamp(throttle,-1,1);limit=clamp(limit,0,250);
         double drag=.55+Math.abs(v)*.023;
         if(brake)return toward(v,0,24/20d);
         if(!powered||Math.abs(throttle)<.05)return toward(v,0,drag/20d);
@@ -43,6 +43,13 @@ final class CarRules {
             if(projection>=r1+r2)return false;
         }
         return true;
+    }
+    static double slip(double old,double speed,double side,boolean handbrake,int grip){
+        if(speed<8)return 0;
+        double g=clamp(grip,0,3);
+        if(handbrake&&speed>=25&&Math.abs(side)>.1)
+            return toward(old,clamp(side,-1,1)*(36-5*g)*Math.min(1,speed/45),2.6);
+        return toward(old,0,1.65+.65*g);
     }
     static double damage(double lastKmh){return clamp(Math.abs(lastKmh)/6d,1,25);}
     static boolean canDrive(double fuel,double condition){return fuel>0.0001&&condition>0.0001;}

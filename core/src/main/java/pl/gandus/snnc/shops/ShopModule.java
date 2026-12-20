@@ -271,6 +271,14 @@ public final class ShopModule implements Listener {
             music.playDisc(p,d.track());tell(p,"§bGra: §f"+music.trackTitle(d.track())+" §8| §7Pozostało: "+next.uses()+"/"+USES);
         }catch(RuntimeException ex){tell(p,"§c"+ex.getMessage());}
     }
+    public boolean nearCarDealer(Player p){
+        if(!enabled()||!p.hasPermission(USE))return false;
+        for(var e:npcs.entrySet()){
+            Villager v=e.getValue();Anchor a=anchors.get(e.getKey());
+            if(a!=null&&a.type==Shop.CARS&&npcEnabled(e.getKey())&&v.isValid()&&p.getWorld()==v.getWorld()&&p.getLocation().distanceSquared(v.getLocation())<=25)return true;
+        }
+        return false;
+    }
     private void npcInteraction(PlayerInteractEntityEvent e){
         Player p=e.getPlayer();Entity ent=e.getRightClicked();
         if(tagged(e.getHand()==EquipmentSlot.HAND?p.getInventory().getItemInMainHand():p.getInventory().getItemInOffHand())&&(ent instanceof ItemFrame||ent instanceof ArmorStand))e.setCancelled(true);
