@@ -297,7 +297,7 @@ public final class CasinoModule implements Listener {
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void interact(PlayerInteractEntityEvent e){panel(e);}
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void interactAt(PlayerInteractAtEntityEvent e){panel(e);}
-    @EventHandler public void quit(PlayerQuitEvent e){selections.remove(e.getPlayer().getUniqueId());clicks.remove(e.getPlayer().getUniqueId());}
+    @EventHandler public void quit(PlayerQuitEvent e){recentResults.remove(e.getPlayer().getUniqueId());selections.remove(e.getPlayer().getUniqueId());clicks.remove(e.getPlayer().getUniqueId());}
     private void action(Player p,Table t,int slot){
         if(!enabled(t.spec.game()))throw new IllegalArgumentException("Ta gra jest wyłączona.");
         Game game=t.spec.game();Selection s=selected(p,t);
@@ -410,6 +410,7 @@ public final class CasinoModule implements Listener {
         if(p!=null){
             int net=payout-bet.stake;String result=net>0?"§a+"+net+" PLN":net==0?"§7Zwrot zakładu":"§c"+net+" PLN";
             msg(p,"§7"+g.title+" §8| "+result+" §8| §7Saldo: §f"+wallet.balance(bet.name)+" PLN");
+            recentResults.put(p.getUniqueId(),new RecentResult(result,System.nanoTime()+2_000_000_000L));
             bar(p,result+" §8| §7Saldo: §a"+wallet.balance(bet.name)+" PLN");
             try{CasinoEffects.result(p,net);}catch(RuntimeException cosmetic){plugin.getLogger().log(Level.FINE,"Nie odtworzono efektu wyniku",cosmetic);}
         }
@@ -514,6 +515,38 @@ public final class CasinoModule implements Listener {
             }
         }
     }
+    private record RecentResult(String text,long until){}
+    private final Map<UUID,RecentResult> recentResults=new HashMap<>();
+    private int previewClock;
+
+    private void preview(Player p,long now){
+        if(p.isDead()||!p.hasPermission(USE))return;
+        Location eye=p.getEyeLocation();
+        boolean nearby=false;
+        for(Table t:tables.values()){
+            if(t.spec.world()==eye.getWorld()&&eye.distanceSquared(t.spec.base())<=100){nearby=true;break;}
+        }
+        if(!nearby)return;
+        var hit=eye.getWorld().rayTrace(eye,eye.getDirection(),5.5,FluidCollisionMode.NEVER,true,0,
+            e->e instanceof Interaction&&visual.data(e)!=null);
+        if(hit==null||hit.getHitEntity()==null)return;
+        var data=visual.data(hit.getHitEntity());
+        if(data==null||!data.role().startsWith("button"))return;
+        Table t=tables.get(data.id());
+        if(t==null||!enabled(t.spec.game()))return;
+        UUID id=p.getUniqueId();
+        // Looking at a different machine must never replace a pending roulette ticket.
+        Selection current=selections.get(id);
+        boolean same=current!=null&&current.table.equals(t.spec.id());
+        int stake=same?current.stake:CasinoMath.stake(p.getPersistentDataContainer()
+            .getOrDefault(stakeKey(new Selection(t.spec.id())),PersistentDataType.INTEGER,10),0);
+        Bet placed=t.round==null?null:t.round.bets.get(id);
+        String extra=same&&!current.lines.isEmpty()?"  §8│  §7Kupon §e"+current.total()+" PLN":"";
+        if(placed!=null)extra+="  §8│  §7Postawiono §a"+placed.stake+" PLN";
+        RecentResult result=recentResults.get(id);
+        if(result!=null&&now<result.until())extra+="  §8│  "+result.text();
+        bar(p,"§6◆ §f"+t.spec.game().title+"  §8│  §7Stawka §6§l"+stake+" PLN"+extra);
+    }
     private void tick(){
         long now=System.nanoTime();roundCooldown.values().removeIf(until->until<=now);
         for(UUID id:new ArrayList<>(dirtyTables)){
@@ -527,6 +560,14 @@ public final class CasinoModule implements Listener {
                 refund(t);
             }
             if(t.round==null&&t.entities.isEmpty())tables.remove(t.spec.id());
+        }
+        if(++previewClock>=3){
+            previewClock=0;
+            recentResults.values().removeIf(v->now>=v.until());
+            if(!tables.isEmpty())for(Player viewer:Bukkit.getOnlinePlayers()){
+                try{preview(viewer,now);}
+                catch(RuntimeException ex){plugin.getLogger().log(Level.FINE,"Podgląd stawki",ex);}
+            }
         }
         if(ranksDirty)try{refreshRanks();}catch(RuntimeException e){ranksDirty=false;plugin.getLogger().log(Level.WARNING,"Błąd rankingu",e);}
     }
