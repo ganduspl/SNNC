@@ -876,7 +876,7 @@ public final class CarModule implements Listener {
                 if(a.length==1&&a[0].equals("empty")){
                     requireUse(p);Ride r=rides.get(p.getUniqueId());
                     if(r==null||Math.abs(r.kmh)>.1)throw new IllegalArgumentException("Najpierw zatrzymaj swój pojazd.");
-                    r.seats.values().forEach(a->{a.eject();a.remove();});r.seats.clear();
+                    r.seats.values().forEach(seat->{seat.eject();seat.remove();});r.seats.clear();
                     if(r.driverId!=null&&!r.driverId.equals(r.car.owner)){
                         Player driver=Bukkit.getPlayer(r.driverId);if(driver!=null)r.horse.removePassenger(driver);
                     }
