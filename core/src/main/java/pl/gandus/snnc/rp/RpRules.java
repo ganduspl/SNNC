@@ -3,34 +3,33 @@ package pl.gandus.snnc.rp;
 import java.util.List;
 
 final class RpRules {
-    enum Job { LAB, GROW, ART, RELIC }
+    enum Job { LAB, GROW, COKE }
     // Preserve original enum IDs for existing underworld.yml/token compatibility.
     enum Kind { POWER, REACTOR, PLANTER, CRYSTAL, HERB, VAPE, MIST, SPARK,
-        ROLLER, FINISHER, SOIL, SEED, WATER, CELL, CATALYST, JOINT, VAPE_RED, VAPE_BLUE, BLINKER, CIGARETTE, BATCH, BLINKER_BOROWKA, SCAN, PRESS, SEAL, BEAM, CODE, SHEET, ARTWORK, RELICBOX }
+        ROLLER, FINISHER, SOIL, SEED, WATER, CELL, CATALYST, JOINT, VAPE_RED, VAPE_BLUE, BLINKER, CIGARETTE, BATCH, BLINKER_BOROWKA, SCAN, PRESS, SEAL, BEAM, CODE, SHEET, ARTWORK, RELICBOX, COKE, CUTTER, DRYER, TANK2, TANK3, PRISM, VAULT }
     static Kind machine(Job job){return route(job).get(0);}
-    static Kind product(Job job){return switch(job){case LAB->Kind.CRYSTAL;case GROW->Kind.HERB;case ART->Kind.ARTWORK;case RELIC->Kind.RELICBOX;};}
+    static Kind product(Job job){return switch(job){case LAB->Kind.CRYSTAL;case GROW->Kind.HERB;case COKE->Kind.COKE;};}
     static int cost(Kind kind){return switch(kind){
-        case SCAN,PRESS,SEAL,BEAM->180;case POWER->45;case REACTOR->110;case PLANTER->65;case ROLLER->100;case FINISHER->145;
+        case CUTTER,DRYER,TANK2,TANK3,PRISM,VAULT,SCAN,PRESS,SEAL,BEAM->180;case POWER->45;case REACTOR->110;case PLANTER->65;case ROLLER->100;case FINISHER->145;
         case SOIL->8;case SEED->12;case WATER->5;case CELL->25;case CATALYST->20;
         case CRYSTAL->1850;case JOINT->1750;case VAPE->45;case VAPE_RED,VAPE_BLUE->60;case BLINKER->85;case BLINKER_BOROWKA->150;
         case CIGARETTE->15;case MIST,SPARK->8;default->throw new IllegalArgumentException();};}
-    static int sale(Kind kind){return switch(kind){case CRYSTAL->1600;case HERB->900;case JOINT->1556;case ARTWORK->1250;case RELICBOX->1450;case MIST,SPARK->8;default->0;};}
+    static int sale(Kind kind){return switch(kind){case CRYSTAL->1600;case HERB->900;case JOINT->1556;case COKE->1400;case ARTWORK->1250;case RELICBOX->1450;case MIST,SPARK->8;default->0;};}
     static int dealerPrice(int inputs,int profit,boolean processed){return inputs+profit+(processed?Math.max(1,profit*3/4):0);}
     static int retailPrice(int base,int dealer){return Math.max(base,dealer+Math.max(10,dealer/10));}
     static int seconds(Job job){return route(job).stream().mapToInt(RpRules::duration).sum();}
-    static int duration(Kind kind){return switch(kind){case PLANTER->45;case REACTOR->40;case FINISHER->35;case ROLLER->18;case SCAN->22;case PRESS->28;case SEAL->25;case BEAM->32;default->throw new IllegalArgumentException();};}
+    static int duration(Kind kind){return switch(kind){case PLANTER->45;case REACTOR->40;case FINISHER->35;case ROLLER->18;case CUTTER->18;case DRYER->32;case TANK2,TANK3->30;case PRISM->26;case VAULT->34;case SCAN->22;case PRESS->28;case SEAL->25;case BEAM->32;default->throw new IllegalArgumentException();};}
     static int chance(int completed){return Math.min(20,4+Math.max(0,Math.min(8,completed))*2);}
     static boolean raid(int completed,int roll){return roll>=0&&roll<100&&roll<chance(completed);}
     static int fine(int balance){return Math.min(80,Math.max(0,balance));}
-    static boolean contraband(Kind k){return k==Kind.ARTWORK||k==Kind.RELICBOX||k==Kind.CRYSTAL||k==Kind.HERB||k==Kind.JOINT;}
-    static boolean kit(Kind k){return switch(k){case SCAN,PRESS,SEAL,BEAM,POWER,REACTOR,PLANTER,ROLLER,FINISHER->true;default->false;};}
+    static boolean contraband(Kind k){return k==Kind.COKE||k==Kind.ARTWORK||k==Kind.RELICBOX||k==Kind.CRYSTAL||k==Kind.HERB||k==Kind.JOINT;}
+    static boolean kit(Kind k){return switch(k){case CUTTER,DRYER,TANK2,TANK3,PRISM,VAULT,SCAN,PRESS,SEAL,BEAM,POWER,REACTOR,PLANTER,ROLLER,FINISHER->true;default->false;};}
     static int stationLimit(Kind k){return k==Kind.PLANTER?3:kit(k)?1:0;}
     static boolean supply(Kind k){return switch(k){case SOIL,SEED,WATER,CELL,CATALYST->true;default->false;};}
     static List<Kind> route(Job j){return switch(j){
-        case GROW->List.of(Kind.PLANTER,Kind.SCAN,Kind.PRESS,Kind.SEAL);
-        case LAB->List.of(Kind.REACTOR,Kind.BEAM,Kind.SCAN,Kind.FINISHER);
-        case ART->List.of(Kind.SCAN,Kind.BEAM,Kind.PRESS,Kind.SEAL);
-        case RELIC->List.of(Kind.PRESS,Kind.SCAN,Kind.BEAM,Kind.SEAL);
+        case GROW->List.of(Kind.PLANTER,Kind.CUTTER,Kind.DRYER,Kind.SEAL);
+        case LAB->List.of(Kind.REACTOR,Kind.TANK2,Kind.TANK3,Kind.FINISHER);
+        case COKE->List.of(Kind.PRISM,Kind.BEAM,Kind.PRESS,Kind.VAULT);
     };}
     static Kind stage(Job j,int i){return i==3?product(j):List.of(Kind.BATCH,Kind.CODE,Kind.SHEET).get(i);}
     static boolean partial(Kind k){return k==Kind.BATCH||k==Kind.CODE||k==Kind.SHEET;}

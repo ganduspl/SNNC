@@ -178,11 +178,22 @@ public final class MusicModule implements Listener {
         if(discPlayers.containsKey(p.getUniqueId()))throw new IllegalArgumentException("Płyta już gra. /stopdisc");
         if(discPlayers.size()>=16)throw new IllegalArgumentException("Limit odtwarzanych płyt.");
     }
+    private NamespacedKey volumeKey(){return new NamespacedKey(plugin,"disc_volume");}
+    private int discVolume(Player p){
+        return clamp(p.getPersistentDataContainer().getOrDefault(volumeKey(),org.bukkit.persistence.PersistentDataType.INTEGER,20),0,100);
+    }
+    public int cycleVolume(Player p){
+        int v=(discVolume(p)+10)%110;
+        p.getPersistentDataContainer().set(volumeKey(),org.bukkit.persistence.PersistentDataType.INTEGER,v);
+        Speaker active=discPlayers.get(p.getUniqueId());
+        if(active!=null)active.volume=v;
+        return v;
+    }
     public void playDisc(Player p,String id){
         checkDisc(p,id);
         Location l=p.getLocation();
         Speaker s=new Speaker("disc",l.getWorld().getUID(),l.getBlockX(),l.getBlockY(),l.getBlockZ());
-        s.range=24;s.volume=80;s.loop=false;s.playing=true;s.list.add(id);
+        s.range=24;s.volume=discVolume(p);s.loop=false;s.playing=true;s.list.add(id);
         discPlayers.put(p.getUniqueId(),s);
     }
     public boolean stopDisc(Player p){return discPlayers.remove(p.getUniqueId())!=null;}

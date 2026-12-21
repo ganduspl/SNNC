@@ -688,7 +688,12 @@ public final class JobModule implements Listener {
             if(point!=null&&point.role==Role.START)format(sign,point,label(point),.48f);
         }
         for(Player p:Bukkit.getOnlinePlayers()){Session s=sessions.get(p.getUniqueId());if(s!=null&&!enabled(s.site))cancel(p,"Praca wyłączona.");}}
-    private int defaultAverage(Site s){return Math.max(1,Math.min(100000,s.pay.base()+s.pay.seconds()/2*s.pay.bonus()));}
+    private int defaultAverage(Site s){return switch(s.type){
+        case DINO->65;case CLEANER->105;case TRASH->140;case WAREHOUSE->165;case MINE->135;case COURIER->280;
+    };}
+    public void applyPay23(){
+        for(Site site:sites.values())plugin.getConfig().set("jobs.average."+site.id,defaultAverage(site));
+    }
     private int average(Site s){return Math.max(1,Math.min(100000,plugin.getConfig().getInt("jobs.average."+s.id,defaultAverage(s))));}
     public List<pl.gandus.snnc.admin.Option> adminOptions(){
         List<pl.gandus.snnc.admin.Option> result=new ArrayList<>();

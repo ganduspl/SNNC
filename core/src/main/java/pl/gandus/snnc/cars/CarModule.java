@@ -626,11 +626,6 @@ public final class CarModule implements Listener {
     }
     public void openSalon(Player p){open(p,Page.SHOP);}
     public void openAdmin(Player p){open(p,Page.ADMIN);}
-    private void openTune(Player p,Car c){
-        requireUse(p);requireOwner(p,c);
-        if(active(c)!=null)throw new IllegalArgumentException("Schowaj auto przed tuningiem.");
-        Menu menu=new Menu(p,Page.TUNE);menu.tuning=c.id;draw(p,menu);p.openInventory(menu.inventory);
-    }
     private void drawTune(Player p,Menu m,Inventory i){
         Car c=cars.get(m.tuning);if(c==null||!c.owner.equals(p.getUniqueId()))return;
         i.setItem(4,icon(paint(c),"§b§l"+c.model.title+" §8| §fWarsztat","§7Prędkość: "+Math.min(250,Math.round(speed(c.model)*(1+.08*c.engine)))+" km/h","§7Silnik "+c.engine+"/3"));
@@ -660,7 +655,7 @@ public final class CarModule implements Listener {
         i.setItem(49,icon(Material.ARROW,"§bWróć do garażu"));
     }
     private void tune(Player p,Car c,String choice,Interaction bay){
-        requireUse(p);requireOwner(p,c);if(bay!=null)checkBay(p,bay,c.id);else if(active(c)!=null)throw new IllegalArgumentException("Schowaj samochód.");
+        requireUse(p);requireOwner(p,c);if(bay==null)throw new IllegalArgumentException("Tuning tylko u mechanika.");checkBay(p,bay,c.id);
         int oldGrip=c.grip,grip=c.grip;int oldColor=c.color,oldExhaust=c.exhaust,oldEngine=c.engine;boolean oldSpoiler=c.spoiler,oldNeon=c.neon;
         int color=oldColor,exhaust=oldExhaust,engine=oldEngine,amount=0;boolean spoiler=oldSpoiler,neon=oldNeon;
         if(choice.startsWith("color:")){
@@ -697,16 +692,17 @@ public final class CarModule implements Listener {
             List<Car> list=cars.values().stream().filter(c->m.type==Page.ADMIN||c.owner.equals(p.getUniqueId())).toList();int max=Math.max(0,(list.size()-1)/SLOTS.length);m.page=Math.max(0,Math.min(max,m.page));
             for(int n=0;n<SLOTS.length&&m.page*SLOTS.length+n<list.size();n++){
                 Car c=list.get(m.page*SLOTS.length+n);int slot=SLOTS[n];m.items.put(slot,c.id.toString());
+                if(m.type==Page.GARAGE){
+                    i.setItem(slot,icon(paint(c),"§b§l"+c.model.title+" §7#"+shortId(c),
+                        "§7Stan §f"+Math.round(c.condition)+"%  §8• §7Paliwo §f"+Math.round(c.fuel)+" L",
+                        active(c)==null?"§aLPM • Przywołaj":"§bNa mapie • /auto park"));
+                    continue;
+                }
                 i.setItem(slot,icon(paint(c),"§b§l"+c.model.title+" §7#"+shortId(c),
-                    m.type==Page.ADMIN?"§7Właściciel: "+c.ownerName:"§7Właściciel: Ty",
-                    "§bSilnik §f"+c.engine+"/3   §bOpony §f"+c.grip+"/3"," ","§ePaliwo: "+String.format(Locale.ROOT,"%.1f",c.fuel)+"/"+c.model.tank+" L","§aStan: "+Math.round(c.condition)+"%",
-                    active(c)==null?"§7W garażu":"§bNa mapie",m.type==Page.ADMIN?"§eLPM — zaparkuj | naprawy u mechanika":"§eLPM — przywołaj | Shift+LPM — tuning",
-                    m.type==Page.ADMIN?"§7Obsługa w warsztacie":"§eNaprawa u mechanika • paliwo na stacji",
-                    m.type==Page.GARAGE?"§7"+(FuelRules.diesel(c.model)?"Diesel":"Pb 95 / Pb 98")+" | Naprawa: "+cost(100-c.condition,cfg("repair-price",12,0,100000))+" PLN":"§8"+c.id));
+                    "§7Właściciel: "+c.ownerName,"§7Stan "+Math.round(c.condition)+"%","§eLPM • Zaparkuj","§8"+c.id));
             }
             if(m.page>0)i.setItem(45,icon(Material.ARROW,"§bPoprzednia strona"));if(m.page<max)i.setItem(53,icon(Material.ARROW,"§bNastępna strona"));
-            i.setItem(49,icon(m.type==Page.ADMIN?Material.PAPER:Material.BARRIER,m.type==Page.ADMIN?"§7Strona "+(m.page+1)+"/"+(max+1):"§cZaparkuj aktywny samochód"));
-            if(m.type==Page.GARAGE)i.setItem(48,icon(Material.ANVIL,"§bWarsztat","§7Shift + LPM na schowanym aucie","§7Kupno aut u sprzedawcy w salonie"));
+            i.setItem(49,icon(Material.PAPER,"§7Strona "+(m.page+1)+"/"+(max+1)));
         }
         i.setItem(46,icon(Material.OAK_DOOR,"§7Zamknij"));
     }
@@ -735,13 +731,13 @@ public final class CarModule implements Listener {
                 if(slot==49){open(p,Page.GARAGE);return;}
                 if(selected!=null&&c==ClickType.LEFT)purchase(p,Model.valueOf(selected));
             }else if(slot==45)m.page--;else if(slot==53)m.page++;
-            else if(m.type==Page.GARAGE&&slot==49)park(p.getUniqueId(),true);
+
 
             else if(selected!=null){
                 Car car=cars.get(UUID.fromString(selected));if(car==null)throw new IllegalArgumentException("Nie ma pojazdu.");
                 if(m.type==Page.ADMIN){
                     if(c==ClickType.LEFT){if(active(car)!=null)park(car.owner,true);}
-                }else{requireOwner(p,car);if(c==ClickType.LEFT){spawn(p,car);p.closeInventory();return;}else if(c==ClickType.SHIFT_LEFT){openTune(p,car);return;}else if(c==ClickType.RIGHT||c==ClickType.SHIFT_RIGHT)service(p,car,c==ClickType.SHIFT_RIGHT);}
+                }else{requireOwner(p,car);if(c==ClickType.LEFT&&active(car)==null){spawn(p,car);p.closeInventory();return;}}
             }
             draw(p,m);p.playSound(p.getLocation(),Sound.UI_BUTTON_CLICK,.3f,1.2f);
         }catch(RuntimeException ex){tell(p,"§c"+ex.getMessage());draw(p,m);}finally{m.pending=false;}});

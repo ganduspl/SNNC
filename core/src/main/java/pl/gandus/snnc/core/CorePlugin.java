@@ -68,6 +68,22 @@ public final class CorePlugin extends JavaPlugin implements Listener {
             try { rp=new RpModule(this,economy); }
             catch(RuntimeException e){getLogger().log(Level.SEVERE,"Podziemie niedostępne.",e);}
         }
+        if(jobs!=null&&rp!=null&&!getConfig().getBoolean("migrations.pay-123",false)){
+            try{
+                Path cfg=getDataFolder().toPath().resolve("config.yml");
+                Path copy=cfg.resolveSibling("config.before-pay-123.yml");
+                if(!Files.exists(copy))Files.copy(cfg,copy);
+                jobs.applyPay23();
+                for(String k:java.util.List.of("art","relic")){
+                    getConfig().set("rp.average."+k,null);getConfig().set("rp.jobs."+k,null);
+                }
+                getConfig().set("rp.average.grow",875);
+                getConfig().set("rp.average.lab",1555);
+                getConfig().set("rp.average.coke",1375);
+                getConfig().set("migrations.pay-123",true);writeConfig();
+                jobs.settingsChanged();
+            }catch(IOException|RuntimeException ex){reloadConfig();getLogger().log(Level.SEVERE,"Migracja stawek 1.23",ex);}
+        }
         try{music=new pl.gandus.snnc.music.MusicModule(this);}catch(RuntimeException ex){getLogger().log(Level.SEVERE,"Muzyka niedostępna.",ex);}
         if(economy!=null)try{cars=new pl.gandus.snnc.cars.CarModule(this,economy);}catch(RuntimeException ex){getLogger().log(Level.SEVERE,"Pojazdy niedostępne.",ex);}
         if(cars!=null)try{fuel=new pl.gandus.snnc.cars.FuelStationModule(this,cars);}catch(RuntimeException ex){getLogger().log(Level.SEVERE,"Stacje paliw niedostępne.",ex);}

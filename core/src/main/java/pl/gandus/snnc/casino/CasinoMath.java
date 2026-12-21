@@ -46,7 +46,14 @@ final class CasinoMath {
     }
     static int minePayout(int stake,int safe){if(safe<=0)return 0;if(safe>7)throw new IllegalArgumentException();long numerator=95L*stake,denominator=100;for(int i=0;i<safe;i++){numerator*=9-i;denominator*=7-i;}return (int)(numerator/denominator);}
     static int crashTarget(double u){if(u<0||u>=1||!Double.isFinite(u))throw new IllegalArgumentException();return Math.max(100,Math.min(2000,(int)Math.floor(97/(1-u))));}
-    static int crashPayout(int stake,int cents){return stake*cents/100;}
-    static int stake(int current,int delta){return Math.max(10,Math.min(10000,current+delta));}
+    static int crashPayout(int stake,int cents){return Math.toIntExact((long)stake*cents/100);}
+    static final int MAX_TICKET=Integer.MAX_VALUE/36;
+    static int stake(int current,int delta){return (int)Math.max(10,Math.min(MAX_TICKET,(long)current+delta));}
+    static int fraction(int balance,boolean all){
+        int amount=all?balance:balance/2;
+        if(amount<10)throw new IllegalArgumentException("Minimum 10 PLN. Za małe saldo.");
+        if(amount>MAX_TICKET)throw new IllegalArgumentException("Za duża stawka dla limitu wypłat.");
+        return amount;
+    }
     static int rankAdd(int current,int delta){return (int)Math.max(Integer.MIN_VALUE,Math.min(Integer.MAX_VALUE,(long)current+delta));}
 }

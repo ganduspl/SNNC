@@ -119,7 +119,7 @@ public final class ShopModule implements Listener {
         ItemStack st=new ItemStack(m);ItemMeta meta=st.getItemMeta();meta.setDisplayName(name);meta.setLore(Arrays.asList(lore));meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);st.setItemMeta(meta);return st;
     }
     private ItemStack item(UUID id,Disc d){
-        ItemStack st=icon(discMaterial(d.track()),"§b§l"+(music==null?d.track():music.trackTitle(d.track())),"§7Płyta NBS","§aPozostało odtworzeń: §f"+d.uses()+"/"+USES,"§7PPM w powietrze — odtwórz","§7Dźwięk podąża za Tobą | 24 bloki","§7/stopdisc","§8Przypisana do właściciela");
+        ItemStack st=icon(discMaterial(d.track()),"§b§l"+(music==null?d.track():music.trackTitle(d.track())),"§7Płyta NBS","§aPozostało odtworzeń: §f"+d.uses()+"/"+USES,"§7PPM w powietrze — odtwórz","§bShift + PPM • głośność","§7Dźwięk podąża za Tobą | 24 bloki","§7/stopdisc","§8Przypisana do właściciela");
         ItemMeta meta=st.getItemMeta();meta.getPersistentDataContainer().set(discKey,PersistentDataType.STRING,id.toString());st.setItemMeta(meta);return st;
     }
     private boolean tagged(ItemStack st){return st!=null&&st.hasItemMeta()&&st.getItemMeta().getPersistentDataContainer().has(discKey);}
@@ -258,12 +258,16 @@ public final class ShopModule implements Listener {
     }
     @EventHandler(priority=EventPriority.HIGHEST) public void play(PlayerInteractEvent e){
         if(!tagged(e.getItem()))return;e.setUseItemInHand(Event.Result.DENY);e.setUseInteractedBlock(Event.Result.DENY);
-        if(e.getHand()!=EquipmentSlot.HAND||e.getAction()!=Action.RIGHT_CLICK_AIR)return;
+        if(e.getHand()!=EquipmentSlot.HAND||e.getAction()!=Action.RIGHT_CLICK_AIR&&!(e.getPlayer().isSneaking()&&e.getAction()==Action.RIGHT_CLICK_BLOCK))return;
         Player p=e.getPlayer();long now=System.nanoTime();Long prev=discClicks.put(p.getUniqueId(),now);if(prev!=null&&now-prev<350_000_000L)return;
         try{
             if(!enabled()||!p.hasPermission(USE)||music==null)throw new IllegalArgumentException("Sklep lub muzyka wyłączone.");
             sanitize(p);ItemStack held=p.getInventory().getItemInMainHand();UUID id=id(held);Disc d=discs.get(id);
             if(d==null||!d.owner().equals(p.getUniqueId())||held.getAmount()!=1)throw new IllegalArgumentException("Nieważna płyta.");
+            if(p.isSneaking()){
+                int v=music.cycleVolume(p);
+                tell(p,"§b♫ Głośność płyt §f"+v+"% §8│ §b"+"▰".repeat(v/10)+"§8"+"▰".repeat(10-v/10));return;
+            }
             music.checkDisc(p,d.track());
             Disc next=consume(discs,id,p.getUniqueId());
             try{save();}catch(RuntimeException ex){discs.put(id,d);throw ex;}

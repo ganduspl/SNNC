@@ -4,6 +4,7 @@ public class RpRulesTest {
     static int checks;
     static void check(boolean b){checks++;if(!b)throw new AssertionError("Check "+checks);}
     public static void main(String[] args){
+        check(Job.values().length==3);check(sale(product(Job.COKE))==1400);check(java.util.Arrays.stream(Job.values()).flatMap(j->route(j).stream()).distinct().count()==12);
         for(Job j:Job.values()){
             check(kit(machine(j)));check(contraband(product(j)));check(sale(product(j))>15);check(seconds(j)>=25);
         }
@@ -17,6 +18,7 @@ public class RpRulesTest {
         check(fine(-100)==0);check(fine(Integer.MAX_VALUE)==80);
         check(stationLimit(Kind.PLANTER)==3);check(stationLimit(Kind.ROLLER)==1);check(stationLimit(Kind.REACTOR)==1);check(stationLimit(Kind.FINISHER)==1);
         check(!belongs(Job.LAB,Kind.PLANTER));check(!belongs(Job.GROW,Kind.FINISHER));check(!belongs(Job.GROW,Kind.CATALYST));check(!belongs(Job.LAB,Kind.WATER));
+        check(Job.values().length==3);check(sale(product(Job.COKE))==1400);check(java.util.Arrays.stream(Job.values()).flatMap(j->route(j).stream()).distinct().count()==12);
         for(Job j:Job.values()){
             check(new java.util.HashSet<>(route(j)).size()==4);check(seconds(j)>=100);
             for(int i=0;i<4;i++){Kind k=route(j).get(i);check(kit(k)&&belongs(j,k));check(partial(stage(j,i))==(i<3));}

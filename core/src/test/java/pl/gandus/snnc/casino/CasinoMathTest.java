@@ -13,6 +13,7 @@ public final class CasinoMathTest {
             eq(360,total);
         }
         eq(360+20+120,CasinoMath.roulette(10,3,7,7)+CasinoMath.roulette(10,4,0,7)+CasinoMath.roulette(10,14,2,7));
+        eq(10001,CasinoMath.fraction(20003,false));eq(20003,CasinoMath.fraction(20003,true));bad(()->CasinoMath.fraction(19,false));bad(()->CasinoMath.fraction(Integer.MAX_VALUE,true));eq(1000000000,CasinoMath.crashPayout(50000000,2000));eq(2147483628,CasinoMath.roulette(CasinoMath.MAX_TICKET,3,7,7));
         Set<Integer> values=new HashSet<>();for(int n:CasinoMath.WHEEL)values.add(n);eq(37,values.size());
         for(int n=0;n<37;n++)ok(values.contains(n));
         int red=0,black=0,green=0,number=0;
@@ -42,7 +43,7 @@ public final class CasinoMathTest {
         bad(()->CasinoMath.minePayout(10,8));
         eq(100,CasinoMath.crashTarget(0));eq(194,CasinoMath.crashTarget(.5));eq(2000,CasinoMath.crashTarget(.9999));
         bad(()->CasinoMath.crashTarget(1));bad(()->CasinoMath.crashTarget(Double.NaN));eq(125,CasinoMath.crashPayout(100,125));
-        eq(10,CasinoMath.stake(10,-10));eq(10000,CasinoMath.stake(9950,100));eq(110,CasinoMath.stake(10,100));
+        eq(10,CasinoMath.stake(10,-10));eq(10050,CasinoMath.stake(9950,100));eq(110,CasinoMath.stake(10,100));
         eq(Integer.MAX_VALUE,CasinoMath.rankAdd(Integer.MAX_VALUE,100));eq(Integer.MIN_VALUE,CasinoMath.rankAdd(Integer.MIN_VALUE,-100));eq(-30,CasinoMath.rankAdd(10,-40));
         System.out.println("CasinoMathTest: "+checks+" tests passed");
     }
