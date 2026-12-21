@@ -37,7 +37,12 @@ public class CarRulesTest {
   public static void main(String[] args) throws Exception { driftTests();
     int checks=0;
     if(capacity(Model.SUPER)!=2||capacity(Model.SUV)!=4||capacity(Model.SEDAN)!=4)throw new AssertionError("seats");
+    if(capacity(Model.G2)!=1||Model.SKY.price!=100000||Model.G2.price!=20000)throw new AssertionError("catalog");
+    if(flight(0,49,true,true,0)>=0||flight(0,50,true,true,0)<=0||flight(0,100,true,false,30)>=0||flight(0,130,false,true,0)>=0)throw new AssertionError("flight");
+    if(drive(300,1,false,330,10,true)<=300)throw new AssertionError("speed");
+    var designs=new java.util.HashSet<Integer>();
     for(Model m:Model.values()){
+      if(!designs.add(m.style))throw new AssertionError(m);
       double base=accelerationFor(m,100);
       if(Math.abs(base-m.acceleration*1.10)>1e-8||Math.abs(accelerationFor(m,115)-base*1.15)>1e-8
          ||accelerationFor(m,0)!=base*.5||accelerationFor(m,300)!=2*base)throw new AssertionError(m);

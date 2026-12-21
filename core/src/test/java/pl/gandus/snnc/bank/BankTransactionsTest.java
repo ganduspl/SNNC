@@ -22,6 +22,21 @@ public final class BankTransactionsTest {
         throw new AssertionError("Expected exception");
     }
     public static void main(String[] args)throws Exception{
+        eq(List.of(1000,50),BankTransactions.split(1050));
+        eq(List.of(5,2,1),BankTransactions.split(8));
+        reject(()->BankTransactions.split(0));
+        for(int i=1;i<=36000;i++)if(BankTransactions.split(i).stream().mapToInt(Integer::intValue).sum()!=i)throw new AssertionError(i);
+        var batch=List.of(new BankTransactions.Note(A,1000),new BankTransactions.Note(B,50));
+        var atm=new State(1050,new HashMap<>());
+        reject(()->BankTransactions.issueBatch(atm,List.of(batch.get(1),batch.get(1)),()->{}));
+        reject(()->BankTransactions.issueBatch(atm,batch,()->{throw new IllegalStateException();}));
+        eq(1050,atm.money);
+        for(var note:batch)eq(false,BankTransactions.redeemable(atm,note));
+        var ok=new State(1050,new HashMap<>());
+        BankTransactions.issueBatch(ok,batch,()->{});
+        eq(0,ok.money);
+        for(var note:batch)BankTransactions.redeem(ok,note);
+        eq(1050,ok.money);
         var ledger=new HashMap<String,Integer>();
         var p=new State(1000,ledger);var other=new State(0,ledger);
         var a=new BankTransactions.Note(A,100);var b=new BankTransactions.Note(B,500);

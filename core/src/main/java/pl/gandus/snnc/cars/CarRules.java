@@ -13,12 +13,24 @@ final class CarRules {
         MUSCLE("V8 Classic",45000,128,62,6.1,1.20,2.20,2.02,8),
         ROADSTER("Roadster",52000,140,48,7.1,1.08,1.98,1.88,9),
         LUXURY("Grand Touring",90000,152,70,6.2,1.20,2.27,2.18,10),
-        TRUCK("Delivery Truck",42000,72,110,3.0,1.32,2.45,2.95,11);
+        TRUCK("Delivery Truck",42000,72,110,3.0,1.32,2.45,2.95,11),
+        RALLY("Tatra RS",190000,210,65,10,1.19,1.92,2.1,12),
+        VIP("Regent V12",245000,228,86,9,1.24,2.52,2.2,13),
+        COBRA("Cobra Drift",310000,246,64,11,1.21,2.19,1.92,14),
+        SPIDER("Solara Spyder",420000,265,68,12,1.14,2.08,1.84,15),
+        GT("Vortex GT3",680000,292,78,13,1.27,2.27,1.86,16),
+        NOVA("Nova XR",1250000,330,92,15,1.31,2.36,1.8,17),
+        G2("KuKirin G2",20000,52,30,7,.38,.84,1.91,18),
+        G4("KuKirin G4",28000,78,45,9,.43,.98,1.96,19),
+        SKY("Skylark 2",100000,185,120,12,2.65,2.4,2.25,20),
+        JET("Stratos Jet",550000,335,180,17,2.95,2.9,2.38,21);
+        boolean air(){return this==SKY||this==JET;}
+        boolean scooter(){return this==G2||this==G4;}
         final String title;final int price,speed,tank,style;final double acceleration,width,length,height;
-        Model(String title,int price,int speed,int tank,double acceleration,double width,double length,double height,int style){this.title=title;this.price=price;this.speed=(int)Math.round(speed*1.10);this.tank=tank;this.acceleration=acceleration;this.width=width;this.length=length;this.height=height;this.style=style;}
+        Model(String title,int price,int speed,int tank,double acceleration,double width,double length,double height,int style){this.title=title;this.price=price;this.speed=style>=12?speed:(int)Math.round(speed*1.10);this.tank=tank;this.acceleration=acceleration;this.width=width;this.length=length;this.height=height;this.style=style;}
         String key(){return name().toLowerCase(java.util.Locale.ROOT);}
     }
-    static int capacity(Model m){return switch(m){case SUV,SEDAN,VAN,HATCH,LUXURY,PICKUP->4;default->2;};}
+    static int capacity(Model m){return switch(m){case G2,G4->1;case RALLY,VIP,SUV,SEDAN,VAN,HATCH,LUXURY,PICKUP->4;default->2;};}
     static double clamp(double n,double lo,double hi){if(!Double.isFinite(n))throw new IllegalArgumentException("Invalid value");return Math.max(lo,Math.min(hi,n));}
     static double fuel(double liters,double distance,int consumption){return Math.max(0,liters-Math.max(0,distance)*consumption/1000d);}
     static int cost(double missing,int perUnit){return (int)Math.ceil(Math.max(0,missing)*perUnit-1e-8);}
@@ -27,7 +39,7 @@ final class CarRules {
         return model.acceleration*1.10*Math.max(50,Math.min(200,percent))/100.0;
     }
     static double drive(double v,double throttle,boolean brake,double limit,double acceleration,boolean powered){
-        throttle=clamp(throttle,-1,1);limit=clamp(limit,0,250);
+        throttle=clamp(throttle,-1,1);limit=clamp(limit,0,420);
         double drag=.55+Math.abs(v)*.023;
         if(brake)return toward(v,0,24/20d);
         if(!powered||Math.abs(throttle)<.05)return toward(v,0,drag/20d);
@@ -35,6 +47,10 @@ final class CarRules {
         double target=throttle>0?limit:-Math.min(24,limit*.28);
         double rate=acceleration*(.45+.55*(1-Math.min(1,Math.abs(v)/Math.max(1,limit))))*Math.abs(throttle)/20;
         return toward(v,target,rate);
+    }
+    static double flight(double previous,double speed,boolean powered,boolean rise,double pitch){
+        if(!powered||speed<50)return toward(previous,-.48,.055);
+        return toward(previous,rise?.63:clamp(-pitch/42,-.64,.52),.065);
     }
     static double toward(double current,double target,double amount){return current<target?Math.min(target,current+amount):Math.max(target,current-amount);}
     static double steering(double kmh,double input){double s=Math.abs(kmh);if(s<.6)return 0;return -clamp(input,-1,1)*Math.signum(kmh)*1.16*Math.min(3.2,s*.19)/(1+s/52);}

@@ -5,7 +5,34 @@ import java.util.*;
 
 /** Main-thread operations on a single authoritative scoreboard. */
 final class BankTransactions {
-    static final List<Integer> DENOMINATIONS = List.of(10,20,50,100,200,500,1000);
+    static final List<Integer> DENOMINATIONS = List.of(10,20,50,100,200,500,1000,1,2,5);
+    static List<Integer> split(int amount){
+        if(amount<1||amount>36000)throw new IllegalArgumentException("Podaj kwotę 1–36 000 PLN.");
+        List<Integer> result=new ArrayList<>();
+        for(int d:new int[]{1000,500,200,100,50,20,10,5,2,1})
+            while(amount>=d){result.add(d);amount-=d;}
+        return result;
+    }
+    static void issueBatch(Store store,List<Note> notes,Runnable delivery){
+        if(notes.isEmpty()||notes.size()>36)throw new IllegalArgumentException("Wypłata wymaga 1–36 banknotów.");
+        Set<String> ids=new HashSet<>();
+        int total=0;
+        for(Note note:notes){
+            if(!validNote(note)||!ids.add(note.serial())||store.value(note.serial())!=null)
+                throw new IllegalArgumentException("Nieprawidłowy numer banknotu.");
+            total+=note.amount();
+        }
+        int before=store.balance();
+        store.balance(MoneyMath.withdraw(before,total));
+        try{
+            for(Note n:notes)store.value(n.serial(),n.amount());
+            delivery.run();
+        }catch(RuntimeException failure){
+            for(String id:ids)try{store.value(id,0);}catch(RuntimeException err){failure.addSuppressed(err);}
+            store.balance(before);
+            throw failure;
+        }
+    }
     record Note(String serial, int amount) {}
     interface Store {
         int balance();

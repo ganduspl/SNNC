@@ -584,7 +584,7 @@ public final class RpModule implements Listener {
             done=true;
             if(!sabotage){if(p.getGameMode()!=GameMode.SURVIVAL)throw new IllegalArgumentException("Wymagany Survival.");machineClick(p,f,s);return;}
             
-            if(p.getGameMode()!=GameMode.SURVIVAL||System.currentTimeMillis()<s.protectedUntil||System.currentTimeMillis()<sabotageUntil.getOrDefault(p.getUniqueId(),0L))
+            if(!canSabotage(p)||System.currentTimeMillis()<s.protectedUntil||System.currentTimeMillis()<sabotageUntil.getOrDefault(p.getUniqueId(),0L))
                 throw new IllegalArgumentException("Ochrona stanowiska lub przerwa po sabotażu.");
             sabotageUntil.put(p.getUniqueId(),System.currentTimeMillis()+90000);
             s.hp--;s.version++;s.protectedUntil=System.currentTimeMillis()+30000;
@@ -625,7 +625,7 @@ public final class RpModule implements Listener {
             long tick=System.nanoTime();Long last=lastMachineClick.get(p.getUniqueId());if(last!=null&&tick-last<300_000_000L)return;lastMachineClick.put(p.getUniqueId(),tick);
             Factory f=entry.getValue();boolean attack=!entry.getKey().equals(p.getUniqueId());
             if(attack){
-                if(!p.isSneaking()||p.getGameMode()!=GameMode.SURVIVAL){tell(p,"§7LPM • uderz lub Shift + PPM • sabotaż w Survival");return;}
+                if(!p.isSneaking()||!canSabotage(p)){tell(p,"§7LPM • uderz lub Shift + PPM • sabotaż w Survival lub Creative");return;}
                 if(System.currentTimeMillis()<s.protectedUntil||System.currentTimeMillis()<sabotageUntil.getOrDefault(p.getUniqueId(),0L)){tell(p,"§7Ochrona lub przerwa po sabotażu.");return;}
             }
             if(!attack&&!s.running&&s.kind!=Kind.PLANTER&&s.kind!=Kind.ROLLER){
@@ -828,7 +828,7 @@ public final class RpModule implements Listener {
         if(attack==null||s.lastAttack==attack.getTimestamp())return false;
         s.lastAttack=attack.getTimestamp();
         Player who=attack.getPlayer().getPlayer();
-        if(who==null||who.equals(owner)||who.isDead()||who.getGameMode()!=GameMode.SURVIVAL||jailed(who)||
+        if(who==null||who.equals(owner)||who.isDead()||!canSabotage(who)||jailed(who)||
            !who.hasPermission(USE)||!s.anchor.near(who.getLocation(),4)||now-s.lastDamage<450)return false;
         if(now<s.protectedUntil){tell(who,"§7Ochrona • "+((s.protectedUntil-now+999)/1000)+" s");return false;}
         s.lastDamage=now;s.version++;
@@ -1071,4 +1071,5 @@ public final class RpModule implements Listener {
         String pre=a[a.length-1].toLowerCase(Locale.ROOT);return choices.stream().filter(x->x.startsWith(pre)).toList();
     }
     public void disable(){ticker.cancel();holdTicker.cancel();holds.clear();blockedHold.clear();removeDealer();for(Player p:Bukkit.getOnlinePlayers())try{stop(p,true);}catch(RuntimeException ex){plugin.getLogger().log(Level.WARNING,"Czyszczenie czarnego rynku",ex);}factories.values().forEach(f->{f.stations.forEach(Station::clear);f.bar.removeAll();});factories.clear();}
+    private static boolean canSabotage(Player p){return p.getGameMode()==GameMode.SURVIVAL||p.getGameMode()==GameMode.CREATIVE;}
 }

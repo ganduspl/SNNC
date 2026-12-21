@@ -9,7 +9,7 @@ public final class FuelRules {
         public String key(){return name().toLowerCase(java.util.Locale.ROOT);}
     }
     static boolean diesel(CarRules.Model m){return switch(m){case SUV,VAN,PICKUP,TRUCK->true;default->false;};}
-    static boolean compatible(CarRules.Model m,Grade f){return diesel(m)==(f==Grade.DIESEL);}
+    static boolean compatible(CarRules.Model m,Grade f){return !m.scooter()&&diesel(m)==(f==Grade.DIESEL);}
     static double amount(double current,double capacity){
         if(!Double.isFinite(current)||!Double.isFinite(capacity)||current<0||capacity<current)throw new IllegalArgumentException("Invalid tank");
         return Math.min(1,capacity-current);

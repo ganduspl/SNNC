@@ -50,7 +50,7 @@ public final class CarModule implements Listener {
     private static final String[] COLOR_NAMES={"Biały","Czarny","Szary","Czerwony","Granatowy","Błękitny","Żółty","Zielony","Pomarańczowy","Fioletowy","Różowy","Turkusowy"};
     private static final String[] EXHAUST_NAMES={"Standardowy","Dym sportowy","Płomień","Niebieski płomień"};
     private static final class Car{
-        final UUID id,owner;final String ownerName;final Model model;double fuel,condition;int color=-1,exhaust,engine,grip;boolean spoiler,neon;
+        final UUID id,owner;final String ownerName;final Model model;double fuel,condition;int color=-1,exhaust,engine,grip,turbo,brakes;boolean spoiler,neon;
         Car(UUID id,UUID owner,String ownerName,Model model,double fuel,double condition){this.id=id;this.owner=owner;this.ownerName=ownerName;this.model=model;this.fuel=fuel;this.condition=condition;}
     }
     private record Part(BlockDisplay display,Vector3f offset,Vector3f size,Vector3f pivot,boolean spin){}
@@ -133,7 +133,7 @@ public final class CarModule implements Listener {
     private boolean salon(){return enabled()&&plugin.getConfig().getBoolean("cars.salon-enabled",true);}
     private int cfg(String path,int def,int min,int max){return Math.max(min,Math.min(max,plugin.getConfig().getInt("cars."+path,def)));}
     private int price(Model m){return cfg("models."+m.key()+".price",m.price,1,100000000);}
-    private int speed(Model m){return cfg("models."+m.key()+".speed",m.speed,10,220);}
+    private int speed(Model m){return cfg("models."+m.key()+".speed",m.speed,10,420);}
     private boolean available(Model m){return plugin.getConfig().getBoolean("cars.models."+m.key()+".enabled",true);}
     private static void tell(CommandSender p,String msg){p.sendMessage("§b§lPojazdy §8» §r"+msg);}
     private void load(){
@@ -143,7 +143,7 @@ public final class CarModule implements Listener {
             if(sec!=null)for(String id:sec.getKeys(false)){
                 String k="cars."+id+".";UUID uuid=UUID.fromString(id),owner=UUID.fromString(y.getString(k+"owner"));Model model=Model.valueOf(y.getString(k+"model"));
                 Car c=new Car(uuid,owner,y.getString(k+"owner-name",owner.toString()),model,clamp(y.getDouble(k+"fuel",model.tank),0,model.tank),clamp(y.getDouble(k+"condition",100),0,100));
-                c.grip=Math.max(-2,Math.min(3,y.getInt(k+"grip")));c.color=Math.max(-1,Math.min(COLORS.length-1,y.getInt(k+"color",-1)));c.exhaust=Math.max(0,Math.min(3,y.getInt(k+"exhaust")));c.engine=Math.max(0,Math.min(3,y.getInt(k+"engine")));c.spoiler=y.getBoolean(k+"spoiler");c.neon=y.getBoolean(k+"neon");cars.put(uuid,c);
+                c.grip=Math.max(-2,Math.min(3,y.getInt(k+"grip")));c.color=Math.max(-1,Math.min(COLORS.length-1,y.getInt(k+"color",-1)));c.exhaust=Math.max(0,Math.min(3,y.getInt(k+"exhaust")));c.engine=Math.max(0,Math.min(3,y.getInt(k+"engine")));c.spoiler=y.getBoolean(k+"spoiler");c.neon=y.getBoolean(k+"neon");c.brakes=Math.max(0,Math.min(3,y.getInt(k+"brakes")));c.turbo=Math.max(0,Math.min(3,y.getInt(k+"turbo")));cars.put(uuid,c);
             }
             if(cars.size()>CAP)throw new IOException("Limit pojazdów przekroczony.");
             var debts=y.getConfigurationSection("fuel-bills");
@@ -157,7 +157,7 @@ public final class CarModule implements Listener {
     }
     private void save(){
         YamlConfiguration y=new YamlConfiguration();
-        cars.forEach((id,c)->{String k="cars."+id+".";y.set(k+"owner",c.owner.toString());y.set(k+"owner-name",c.ownerName);y.set(k+"model",c.model.name());y.set(k+"fuel",c.fuel);y.set(k+"condition",c.condition);y.set(k+"color",c.color);y.set(k+"exhaust",c.exhaust);y.set(k+"engine",c.engine);y.set(k+"grip",c.grip);y.set(k+"spoiler",c.spoiler);y.set(k+"neon",c.neon);});
+        cars.forEach((id,c)->{String k="cars."+id+".";y.set(k+"owner",c.owner.toString());y.set(k+"owner-name",c.ownerName);y.set(k+"model",c.model.name());y.set(k+"fuel",c.fuel);y.set(k+"condition",c.condition);y.set(k+"color",c.color);y.set(k+"exhaust",c.exhaust);y.set(k+"engine",c.engine);y.set(k+"grip",c.grip);y.set(k+"spoiler",c.spoiler);y.set(k+"brakes",c.brakes);y.set(k+"turbo",c.turbo);y.set(k+"neon",c.neon);});
         bills.forEach((id,b)->{String k="fuel-bills."+id+".";y.set(k+"station",b.station);y.set(k+"car",b.car.toString());y.set(k+"liters",b.liters);y.set(k+"amount",b.amount);y.set(k+"caught",b.caught);y.set(k+"jail-pending",b.jailPending);});
         Path tmp=file.toPath().resolveSibling("vehicles.yml.tmp");
         try{Files.createDirectories(file.toPath().getParent());y.save(tmp.toFile());try{Files.move(tmp,file.toPath(),StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);}catch(AtomicMoveNotSupportedException ex){Files.move(tmp,file.toPath(),StandardCopyOption.REPLACE_EXISTING);}dirty=false;}
@@ -173,6 +173,7 @@ public final class CarModule implements Listener {
     public FuelResult dispense(Player p,String station,Location pump,FuelRules.Grade grade,int price,double radius){
         requireUse(p);Ride r=rides.get(p.getUniqueId());FuelVehicle v=fuelVehicle(p);
         if(v==null||r==null||!v.stopped||v.occupied||v.location.getWorld()!=pump.getWorld()||v.location.distanceSquared(pump)>radius*radius)throw new IllegalArgumentException("Zaparkuj swoje auto obok dystrybutora i wysiądź.");
+        if(r.car.model.scooter())throw new IllegalArgumentException("Hulajnoga jest elektryczna.");
         if(!FuelRules.compatible(r.car.model,grade))throw new IllegalArgumentException("To auto wymaga "+v.fuelType+".");
         FuelBill old=bills.get(p.getUniqueId());
         if(old!=null&&(old.caught||!old.station.equals(station)||!old.car.equals(r.car.id)))throw new IllegalArgumentException("Najpierw opłać poprzedni rachunek.");
@@ -296,18 +297,117 @@ public final class CarModule implements Listener {
         BlockDisplay d=r.horse.getWorld().spawn(new Location(r.horse.getWorld(),r.horse.getLocation().getX(),r.horse.getLocation().getY(),r.horse.getLocation().getZ()),BlockDisplay.class,e->{mark(e,r.car);e.setBlock(material.createBlockData());e.setInterpolationDuration(1);e.setViewRange(1.2f);e.setShadowRadius(0);if(light)e.setBrightness(new Display.Brightness(15,15));});
         r.parts.add(new Part(d,new Vector3f(x,y,z),new Vector3f(sx,sy,sz),null,false));
     }
+    private void trim(Ride r,Model m,float w,float l,float h){
+        Material dark=Material.BLACK_CONCRETE,chrome=Material.IRON_BLOCK;
+        switch(m){
+            case CITY -> part(r,dark,-.5f,h,-.51f,1,.04f,.78f,false);
+            case SEDAN -> part(r,chrome,-w,.79f,l-.04f,w*2,.05f,.08f,false);
+            case SUV -> {
+                for(float x:new float[]{-.8f,.7f})part(r,dark,x,h,-1.06f,.1f,.11f,2,false);
+                part(r,dark,-.4f,.79f,-l-.16f,.8f,.76f,.2f,false);
+            }
+            case SPORT -> part(r,dark,-.35f,.94f,.81f,.7f,.06f,.42f,false);
+            case SUPER -> {
+                for(float x:new float[]{-w-.04f,w})part(r,dark,x,.45f,-1.1f,.05f,.34f,.6f,false);
+            }
+            case VAN -> part(r,chrome,-.03f,.63f,-l-.03f,.06f,1.94f,.05f,false);
+            case HATCH -> part(r,dark,-w,h-.12f,-1.4f,2*w,.08f,.4f,false);
+            case PICKUP -> {
+                for(float x:new float[]{-.89f,.78f})part(r,chrome,x,.94f,-.79f,.11f,1.32f,.11f,false);
+                part(r,chrome,-.89f,2.2f,-.79f,1.78f,.11f,.11f,false);
+            }
+            case MUSCLE -> {
+                for(float x:new float[]{-.65f,.48f})part(r,Material.WHITE_CONCRETE,x,.931f,1.05f,.17f,.03f,l-1.05f,false);
+            }
+            case ROADSTER -> part(r,Material.LIGHT_BLUE_STAINED_GLASS,-.94f,.94f,.97f,1.88f,.54f,.08f,false);
+            case LUXURY -> part(r,chrome,-.38f,.46f,l+.09f,.76f,.48f,.05f,false);
+            case TRUCK -> {
+                for(float y=1;y<2.8f;y+=.4f)part(r,chrome,-w,y,-l-.04f,w*2,.046f,.06f,false);
+            }
+            case RALLY -> {
+                part(r,dark,-.37f,h,-.27f,.74f,.16f,.51f,false);
+                for(float x=-.72f;x<.7f;x+=.4f)part(r,Material.OCHRE_FROGLIGHT,x,.78f,l,.26f,.26f,.1f,true);
+            }
+            case VIP -> {
+                for(float x:new float[]{-w,w-.05f})part(r,chrome,x,.79f,-l,.05f,.085f,2*l,false);
+                for(float x=-.36f;x<=.37f;x+=.12f)part(r,chrome,x,.46f,l+.1f,.048f,.52f,.04f,false);
+            }
+            case COBRA -> {
+                part(r,dark,-.41f,.936f,.89f,.82f,.16f,.68f,false);
+                for(float x:new float[]{-w-.07f,w})part(r,chrome,x,.21f,-1.23f,.08f,.13f,2.43f,false);
+            }
+            case SPIDER -> {
+                part(r,Material.CYAN_STAINED_GLASS,-1,.93f,.51f,2,.55f,.08f,false);
+                for(float x:new float[]{-.79f,.22f})part(r,dark,x,.95f,-.82f,.57f,.62f,.32f,false);
+            }
+            case GT -> {
+                for(float x:new float[]{-.84f,.72f})part(r,dark,x,.94f,-l+.15f,.12f,.64f,.18f,false);
+                part(r,dark,-w,1.54f,-l,2*w,.1f,.45f,false);
+                part(r,Material.RED_CONCRETE,-.21f,.94f,.59f,.42f,.035f,l-.59f,false);
+            }
+            case NOVA -> {
+                for(int n=0;n<4;n++)part(r,dark,-1+n*.1f,.95f,-l+.31f*n,2-.2f*n,.1f+.07f*n,.18f,false);
+                part(r,Material.SEA_LANTERN,-w+.08f,.72f,l+.1f,2*w-.16f,.055f,.05f,true);
+                part(r,dark,-w,.18f,l-.34f,2*w,.1f,.45f,false);
+            }
+        }
+    }
+    private void scooter(Ride r,Material paint,float l){
+        boolean pro=r.car.model==Model.G4;
+        Material accent=pro?Material.RED_CONCRETE:Material.ORANGE_CONCRETE;
+        part(r,paint,-.2f,.19f,-l+.14f,.4f,.13f,2*l-.28f,false);
+        for(float z:new float[]{-l,l-.42f}){
+            part(r,Material.BLACK_CONCRETE,-.1f,.01f,z,.2f,.42f,.42f,false);
+            part(r,accent,-.115f,.12f,z+.11f,.23f,.19f,.19f,false);
+        }
+        for(float x:pro?new float[]{-.125f,.05f}:new float[]{-.04f})
+            part(r,paint,x,.31f,l-.32f,.08f,1.01f,.09f,false);
+        part(r,accent,-.38f,1.29f,l-.34f,.76f,.08f,.12f,false);
+        part(r,Material.SEA_LANTERN,-.08f,1.14f,l-.23f,.16f,.12f,.06f,true);
+        part(r,Material.REDSTONE_BLOCK,-.1f,.44f,-l,.2f,.06f,.23f,true);
+        if(pro)part(r,accent,-.2f,.32f,-.64f,.4f,.09f,.32f,false);
+    }
+    private void plane(Ride r,Material paint,float w,float l){
+        boolean jet=r.car.model==Model.JET;
+        Material trim=jet?Material.BLUE_CONCRETE:Material.RED_CONCRETE;
+        part(r,paint,-.66f,.43f,-l+.52f,1.32f,.63f,2*l-1,false);
+        part(r,Material.LIGHT_BLUE_STAINED_GLASS,-.57f,1.06f,-.78f,1.14f,.79f,1.56f,false);
+        part(r,paint,-.39f,.53f,l-.48f,.78f,.4f,.48f,false);
+        part(r,paint,-.31f,.62f,-l,.62f,.54f,.76f,false);
+        part(r,trim,-.1f,1.13f,-l,.2f,1.06f,.68f,false);
+        part(r,paint,-1.23f,1.04f,-l,2.46f,.11f,.52f,false);
+        for(int side:new int[]{-1,1}){
+            float x=side*1.14f;
+            part(r,Material.BLACK_CONCRETE,side*.5f-.1f,.01f,-.71f,.2f,.44f,.45f,false);
+            part(r,trim,side*w-.04f,.85f,jet?-1.4f:-.12f,.08f,.26f,.48f,false);
+            if(jet){
+                part(r,Material.GRAY_CONCRETE,x-.28f,.6f,-1.99f,.56f,.55f,1.7f,false);
+                part(r,Material.OCHRE_FROGLIGHT,x-.19f,.67f,-2,.38f,.38f,.1f,true);
+            }
+        }
+        part(r,Material.BLACK_CONCRETE,-.11f,.01f,1.19f,.22f,.44f,.45f,false);
+        if(jet){
+            for(int n=0;n<4;n++)part(r,paint,-w+n*.53f,.84f,-1.45f+n*.47f,2*w-n*1.06f,.13f,.49f,false);
+        }else{
+            part(r,paint,-w,.84f,-.43f,2*w,.14f,1.03f,false);
+            part(r,Material.BLACK_CONCRETE,-.84f,.72f,l,1.68f,.09f,.07f,false);
+        }
+    }
     private void buildModel(Ride r){
         Model m=r.car.model;Material paint=paint(r.car);
         float w=(float)m.width,l=(float)m.length,h=(float)m.height;
-        float cabinFront=m.style==4||m.style==3?.48f:m.style==7?.72f:1.04f;
-        float cabinBack=switch(m.style){case 5,11->-.25f;case 7->-.52f;case 6,2->-1.10f;case 0->-.8f;case 9->-.65f;default->-.90f;};
+        if(m.air())plane(r,paint,w,l);
+        else if(m.scooter())scooter(r,paint,l);
+        else{
+        float cabinFront=m.style>=14?.56f:m.style==4||m.style==3?.48f:m.style==7?.72f:1.04f;
+        float cabinBack=switch(m.style){case 12->-1.29f;case 13->-1.49f;case 14->-.72f;case 15->-.58f;case 16->-.83f;case 17->-.66f;case 5,11->-.25f;case 7->-.52f;case 6,2->-1.10f;case 0->-.8f;case 9->-.65f;default->-.90f;};
         float belt=m.style==2||m.style==5||m.style==11?.98f:.78f;
         part(r,Material.GRAY_CONCRETE,-w+.10f,.22f,-l,w*2-.20f,.22f,l*2,false);
         part(r,paint,-w,.44f,-l,w*2,belt-.44f,l*2,false);
         // Seat / body are separate; transparent side windows leave the rider visible.
         part(r,paint,-w+.10f,belt,cabinFront,w*2-.2f,.15f,l-cabinFront,false);
         part(r,paint,-w+.10f,belt,-l,w*2-.2f,.15f,Math.max(.15f,cabinBack+l),false);
-        if(m.style!=9){
+        if(m.style!=9&&m!=Model.SPIDER){
             part(r,Material.GRAY_STAINED_GLASS,-w+.18f,belt,cabinFront-.09f,w*2-.36f,h-belt-.14f,.10f,false);
             part(r,Material.GRAY_STAINED_GLASS,-w+.18f,belt,cabinBack,w*2-.36f,h-belt-.14f,.10f,false);
             for(float x:new float[]{-w+.10f,w-.20f})
@@ -351,7 +451,9 @@ public final class CarModule implements Listener {
         else if(m==Model.SUV||m==Model.PICKUP||m==Model.TRUCK)
             part(r,Material.POLISHED_ANDESITE,-w+.10f,.31f,l-.04f,2*w-.20f,.17f,.19f,false);
         else part(r,Material.LIGHT_GRAY_CONCRETE,-.40f,.59f,l+.09f,.8f,.055f,.025f,false);
-        r.hit=r.horse.getWorld().spawn(r.horse.getLocation(),Interaction.class,e->{mark(e,r.car);e.setInteractionWidth(w*2+.25f);e.setInteractionHeight(h);e.setResponsive(true);});
+        trim(r,m,w,l,h);
+        }
+        r.hit=r.horse.getWorld().spawn(r.horse.getLocation(),Interaction.class,e->{mark(e,r.car);e.setInteractionWidth(m.air()?1.85f:w*2+.25f);e.setInteractionHeight(h);e.setResponsive(true);});
         attach(r);updateModel(r,true);
     }
     private Entity mountingPart;
@@ -424,7 +526,7 @@ public final class CarModule implements Listener {
             });
             r.yaw=l.getYaw();
             r.last=chassis(r);buildModel(r);rides.put(c.owner,r);
-            tell(p,"§aSamochód przywołany. Kliknij PPM lub wpisz /auto enter, aby wsiąść.");
+            tell(p,"§aPojazd przywołany. Kliknij PPM lub wpisz /auto enter, aby wsiąść.");
         }catch(RuntimeException ex){rides.remove(c.owner);destroy(r);throw ex;}finally{spawning=false;}
     }
     private final Map<UUID,Integer> bumped=new HashMap<>();
@@ -432,6 +534,7 @@ public final class CarModule implements Listener {
         return r.car.owner.equals(p.getUniqueId())||r.keys.contains(p.getUniqueId());
     }
     private Location chair(Ride r,int index,Location l){
+        if(r.car.model.air())return local(l,0,-SEAT_DROP,-.78);
         return local(l,index==2?.59:-.59,-SEAT_DROP,index==0?.08:-.82);
     }
     private void rideAlong(Player p,Ride r){
@@ -496,13 +599,22 @@ public final class CarModule implements Listener {
         boolean mounted=r.horse.addPassenger(p);
         if(!mounted&&r.linked){detach(r);r.failedLink=true;updateModel(r,true);mounted=r.horse.addPassenger(p);}
         if(!mounted){input.close();throw new IllegalArgumentException("Nie można wsiąść.");}
-        r.driverId=p.getUniqueId();r.input=input;r.parkedTicks=0;r.driving=true;r.last=chassis(r);tell(p,"§7W — gaz, S — hamulec/cofanie, A/D — skręt, spacja — ręczny, Shift — wysiądź.");
+        r.driverId=p.getUniqueId();r.input=input;r.parkedTicks=0;r.driving=true;r.last=chassis(r);tell(p,r.car.model.air()?"§bW • rozbieg do 50 km/h, Spacja • wznoś, patrz w dół • ląduj, S • zwolnij":"§7W — gaz, S — hamulec/cofanie, A/D — skręt, spacja — ręczny, Shift — wysiądź.");
         p.playSound(p.getLocation(),Sound.BLOCK_PISTON_EXTEND,.4f,.55f);
     }
     private void destroy(Ride r){
         if(r.input!=null){r.input.close();r.input=null;}
         r.seats.values().forEach(a->{a.eject();a.remove();});r.seats.clear();if(r.horse!=null){r.horse.eject();r.horse.remove();}
         if(r.hit!=null)r.hit.remove();for(Part part:r.parts)part.display.remove();r.parts.clear();
+    }
+    private void parkFromGarage(Player p){
+        Ride ride=rides.get(p.getUniqueId());
+        if(ride!=null&&ride.car.model.air()){
+            Location pos=chassis(ride);
+            if(!Double.isFinite(floor(pos,.05,.18))||Math.abs(ride.vertical)>.01||Math.abs(ride.kmh)>3)
+                throw new IllegalArgumentException("Najpierw wyląduj i zatrzymaj samolot.");
+        }
+        park(p.getUniqueId(),true);
     }
     private void park(UUID owner,boolean announce){
         Ride r=rides.remove(owner);if(r==null)return;destroy(r);dirty=true;safeSave();
@@ -534,12 +646,14 @@ public final class CarModule implements Listener {
                 if(r.horse.removePassenger(p)){driver=false;if(r.input!=null){r.input.close();r.input=null;}r.driving=false;r.driverId=null;r.notice=0;r.run.clear();keys=new SteeringInput.Keys(0,0,false,false,0);dirty=true;}
             }
             Model m=r.car.model;
-            double max=Math.min(250,speed(m)*(1+.08*r.car.engine))*(.45+.55*r.car.condition/100);
+            double max=Math.min(420,speed(m)*(1+.08*r.car.engine))*(.45+.55*r.car.condition/100);
             double previous=r.kmh;
-            boolean drifting=driver&&keys.brake()&&Math.abs(keys.side())>.1&&r.kmh>=25&&Math.abs(r.vertical)<.01;
+            boolean drifting=!m.air()&&!m.scooter()&&driver&&keys.brake()&&Math.abs(keys.side())>.1&&r.kmh>=25&&Math.abs(r.vertical)<.01;
             r.slip=slip(r.slip,r.kmh,keys.side(),drifting,r.car.grip);
             double throttle=drifting?0:keys.forward();
-            r.kmh=drive(r.kmh,throttle,keys.brake()&&!drifting,max,CarRules.accelerationFor(m,cfg("acceleration-percent",115,50,200))*(1+.18*r.car.engine),driver&&canDrive(r.car.fuel,r.car.condition));
+            r.kmh=drive(r.kmh,throttle,keys.brake()&&!drifting&&!m.air(),max,CarRules.accelerationFor(m,cfg("acceleration-percent",115,50,200))*(1+.18*r.car.engine)*(1+.12*r.car.turbo),driver&&canDrive(r.car.fuel,r.car.condition));
+            if(!drifting&&((keys.brake()&&!m.air())||previous*throttle<-.01))
+                r.kmh=toward(r.kmh,0,.24*r.car.brakes);
             if(drifting)r.kmh=Math.max(0,r.kmh-.17);
             double nextYaw=(r.yaw+steering(r.kmh,keys.side())*(drifting?1.7:1+.04*Math.max(0,r.car.grip)))%360;
             Location rotated=l.clone();rotated.setYaw((float)nextYaw);
@@ -557,8 +671,20 @@ public final class CarModule implements Listener {
                 if(!bodyClear(trial,m)||otherCar(trial,r,m)){impact=true;break;}
                 next=trial;distance+=Math.abs(delta/steps);
             }
-            double ground=floor(next,.04,Math.max(.14,-r.vertical+.10));
-            if(Double.isFinite(ground)&&next.getY()-ground<Math.max(.14,-r.vertical+.10)){
+            double ground=floor(next,.04,(m.air()?.8:Math.max(.14,-r.vertical+.10)));
+            if(m.air()){
+                r.vertical=flight(r.vertical,r.kmh,driver&&canDrive(r.car.fuel,r.car.condition),keys.brake(),p.getLocation().getPitch());
+                int climbs=(int)Math.ceil(Math.abs(r.vertical)/.16);
+                for(int j=0;j<climbs;j++){
+                    Location candidate=next.clone().add(0,r.vertical/climbs,0);
+                    if(r.vertical<0&&Double.isFinite(ground)&&candidate.getY()<=ground){
+                        candidate.setY(ground);r.vertical=0;
+                    }
+                    if(!bodyClear(candidate,m)||otherCar(candidate,r,m)){r.vertical=0;break;}
+                    next=candidate;
+                    if(r.vertical==0)break;
+                }
+            }else if(Double.isFinite(ground)&&next.getY()-ground<(m.air()?.8:Math.max(.14,-r.vertical+.10))){
                 next.setY(ground);r.vertical=0;
             }else{
                 r.vertical=Math.max(-.72,r.vertical-.045);Location fall=next.clone().add(0,r.vertical,0);
@@ -569,14 +695,14 @@ public final class CarModule implements Listener {
                 double hit=Math.max(Math.abs(previous),Math.abs(r.kmh));r.kmh=0;r.slip=0;
                 if(hit>12&&r.crashCooldown==0){r.car.condition=Math.max(0,r.car.condition-damage(hit));r.crashCooldown=20;dirty=true;l.getWorld().playSound(l,Sound.BLOCK_ANVIL_LAND,.55f,.8f);}
             }
-            if(distance>.0001&&driver){r.car.fuel=fuel(r.car.fuel,distance*(Math.abs(keys.forward())>.05?1:.15),cfg("consumption",16,1,200));dirty=true;}
+            if(distance>.0001&&driver&&!m.scooter()){r.car.fuel=fuel(r.car.fuel,distance*(Math.abs(keys.forward())>.05?1:.15),cfg("consumption",16,1,200));dirty=true;}
             if(!loaded(next)||!next.getWorld().getWorldBorder().isInside(next)||next.getY()<next.getWorld().getMinHeight()+1){park(r.car.owner,true);continue;}
             next.setYaw((float)r.yaw);
             Location seat=next.clone().subtract(0,SEAT_DROP,0);
             if(!seat.equals(r.horse.getLocation())){r.moving=true;boolean success;try{success=r.horse.teleport(seat,TeleportFlag.EntityState.RETAIN_PASSENGERS);}finally{r.moving=false;}if(!success){park(r.car.owner,true);continue;}}
             passengers(r,next);bump(r,next,distance);r.impact=impact;
-            r.pitch=impact?0:DriftRun.damp(r.pitch,Math.max(-.035,Math.min(.045,(previous-r.kmh)*.042)));
-            r.roll=impact?0:DriftRun.damp(r.roll,keys.side()*Math.min(.048,Math.abs(r.kmh)*.00055));
+            r.pitch=impact?0:m.air()?DriftRun.damp(r.pitch,-r.vertical*.19):DriftRun.damp(r.pitch,Math.max(-.035,Math.min(.045,(previous-r.kmh)*.042)));
+            r.roll=impact?0:DriftRun.damp(r.roll,keys.side()*Math.min(m.air()?.16:.048,Math.abs(r.kmh)*.00055));
             r.steer=DriftRun.damp(r.steer,keys.side()*.43);
             r.spin=(r.spin+Math.copySign(Math.min(1.15,distance/.34),previous==0?r.kmh:previous))%(Math.PI*2);
             r.last=next;updateModel(r,false);
@@ -606,9 +732,9 @@ public final class CarModule implements Listener {
             }
             if(clock%5==0&&driver&&r.nearMechanic&&Math.abs(r.kmh)<.1)
                 p.sendActionBar(LegacyComponentSerializer.legacySection().deserialize("§6§lMECHANIK  §fShift • Wysiądź   §7|   §fPPM na kowadle • Naprawa i tuning"));
-            else if(clock%5==0&&driver)p.sendActionBar(LegacyComponentSerializer.legacySection().deserialize("§b§l"+Math.round(Math.abs(r.kmh))+" km/h §8| §e⛽ "+String.format(Locale.ROOT,"%.1f",r.car.fuel)+" L §8| §aStan "+Math.round(r.car.condition)+"% §8| §7"+(r.run.ticks>0?"§dDRIFT §f"+DriftScores.duration(r.run.ticks)+" §6×"+DriftRun.multiplier(r.run.ticks)+" §a"+r.run.points+" XP":r.notice>0?r.message:drifting?"§dDRIFT":keys.brake()?"HAMULEC":r.kmh<-.15?"R":Math.abs(keys.forward())>.05?"D":"N")));
+            else if(clock%5==0&&driver)p.sendActionBar(LegacyComponentSerializer.legacySection().deserialize("§b§l"+Math.round(Math.abs(r.kmh))+" km/h §8| "+(m.scooter()?"§bEV":"§e⛽ "+String.format(Locale.ROOT,"%.1f",r.car.fuel)+" L")+" §8| §aStan "+Math.round(r.car.condition)+"% §8| §7"+(r.run.ticks>0?"§dDRIFT §f"+DriftScores.duration(r.run.ticks)+" §6×"+DriftRun.multiplier(r.run.ticks)+" §a"+r.run.points+" XP":r.notice>0?r.message:drifting?"§dDRIFT":m.air()?"LOT":keys.brake()?"HAMULEC":r.kmh<-.15?"R":Math.abs(keys.forward())>.05?"D":"N")));
             if(clock%10==0&&Math.abs(r.kmh)>1)next.getWorld().playSound(next,Sound.BLOCK_PISTON_CONTRACT,Math.min(.5f,.12f+(float)Math.abs(r.kmh)/300),(float)Math.min(1.7,.50+Math.abs(r.kmh)/100));
-            if(clock%4==0&&Math.abs(r.kmh)>1){
+            if(clock%4==0&&Math.abs(r.kmh)>1&&(!m.scooter()||r.car.exhaust>0)){
                 Particle particle=switch(r.car.exhaust){case 1->Particle.SMOKE_LARGE;case 2->Particle.FLAME;case 3->Particle.SOUL_FIRE_FLAME;default->Particle.SMOKE_NORMAL;};
                 next.getWorld().spawnParticle(particle,local(next,.45,.36,-m.length-.17),r.car.exhaust==0?1:3,.08,.05,.08,.015);
             }
@@ -617,7 +743,12 @@ public final class CarModule implements Listener {
         if(dirty&&clock%200==0)safeSave();
     }
     private static ItemStack icon(Material m,String name,String... lore){ItemStack st=new ItemStack(m);ItemMeta meta=st.getItemMeta();meta.setDisplayName(name);meta.setLore(Arrays.asList(lore));meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);st.setItemMeta(meta);return st;}
-    private static Material modelIcon(Model m){return switch(m){case CITY->Material.YELLOW_CONCRETE;case SEDAN->Material.LIGHT_BLUE_CONCRETE;case SUV->Material.GREEN_CONCRETE;case SPORT->Material.RED_CONCRETE;case SUPER->Material.ORANGE_CONCRETE;case VAN,TRUCK->Material.WHITE_CONCRETE;case HATCH->Material.CYAN_CONCRETE;case PICKUP->Material.BROWN_CONCRETE;case MUSCLE->Material.BLACK_CONCRETE;case ROADSTER->Material.PINK_CONCRETE;case LUXURY->Material.GRAY_CONCRETE;};}
+    private static Material modelIcon(Model m){return switch(m){case CITY->Material.YELLOW_CONCRETE;case SEDAN->Material.LIGHT_BLUE_CONCRETE;case SUV->Material.GREEN_CONCRETE;case SPORT->Material.RED_CONCRETE;case SUPER->Material.ORANGE_CONCRETE;case VAN,TRUCK->Material.WHITE_CONCRETE;case HATCH->Material.CYAN_CONCRETE;case PICKUP->Material.BROWN_CONCRETE;case MUSCLE->Material.BLACK_CONCRETE;case ROADSTER->Material.PINK_CONCRETE;case LUXURY->Material.GRAY_CONCRETE;
+        case RALLY->Material.BLUE_CONCRETE;case VIP->Material.POLISHED_BLACKSTONE;
+        case COBRA->Material.PURPLE_CONCRETE;case SPIDER->Material.LIME_CONCRETE;
+        case GT->Material.QUARTZ_BLOCK;case NOVA->Material.MAGENTA_CONCRETE;
+        case G2->Material.GRAY_CONCRETE;case G4->Material.BLACK_CONCRETE;
+        case SKY->Material.WHITE_CONCRETE;case JET->Material.LIGHT_GRAY_CONCRETE;};}
     private static Material paint(Car c){return c.color<0?modelIcon(c.model):COLORS[c.color];}
     private void open(Player p,Page page){
         if(page==Page.ADMIN){if(!p.hasPermission(ADMIN)&&!p.hasPermission("snnc.admin.settings"))throw new IllegalArgumentException("Brak uprawnień.");}
@@ -628,7 +759,7 @@ public final class CarModule implements Listener {
     public void openAdmin(Player p){open(p,Page.ADMIN);}
     private void drawTune(Player p,Menu m,Inventory i){
         Car c=cars.get(m.tuning);if(c==null||!c.owner.equals(p.getUniqueId()))return;
-        i.setItem(4,icon(paint(c),"§b§l"+c.model.title+" §8| §fWarsztat","§7Prędkość: "+Math.min(250,Math.round(speed(c.model)*(1+.08*c.engine)))+" km/h","§7Silnik "+c.engine+"/3"));
+        i.setItem(4,icon(paint(c),"§b§l"+c.model.title+" §8| §fWarsztat","§7Prędkość: "+Math.min(420,Math.round(speed(c.model)*(1+.08*c.engine)))+" km/h","§7Silnik "+c.engine+"/3"));
         for(int n=0;n<COLORS.length;n++){
             int slot=SLOTS[n];m.items.put(slot,"color:"+n);
             i.setItem(slot,icon(COLORS[n],"§f"+COLOR_NAMES[n],c.color==n?"§aZałożony":"§e"+cfg("paint-price",350,0,1000000)+" PLN"));
@@ -637,16 +768,22 @@ public final class CarModule implements Listener {
             int slot=28+n;m.items.put(slot,"exhaust:"+n);
             i.setItem(slot,icon(new Material[]{Material.COAL,Material.CAMPFIRE,Material.BLAZE_POWDER,Material.SOUL_CAMPFIRE}[n],"§b"+EXHAUST_NAMES[n],c.exhaust==n?"§aZałożony":"§e"+(n==0?0:cfg("exhaust-price",750,0,1000000))+" PLN"));
         }
+        if(!c.model.air()&&!c.model.scooter()){
         m.items.put(43,"less-grip");
         i.setItem(43,icon(Material.RABBIT_FOOT,"§6§lDrift §8• §fZmniejsz przyczepność",
             "§7Poziom: §f"+c.grip+" §8(-2 do +3)","§7Niższy poziom wydłuża poślizg.",
             c.grip<=-2?"§6Maksymalny poślizg":"§eLPM §fObniż o 1 bez zwrotu",
             "§7Powrót do 0 z minusa jest darmowy."));
+        }
         m.items.put(34,"grip");
         i.setItem(34,icon(Material.BLACK_DYE,"§b§lOpony  §f"+c.grip+"/3","§7Wyższa przyczepność skraca poślizg","§7i ułatwia wyjście z zakrętu.","§8","§eLPM  §fZwiększ  §a"+(c.grip==3?"MAX":c.grip<0?"0 PLN":cfg("grip-price",1200,0,1000000)+" PLN"),"§ePPM  §fZmniejsz bez zwrotu","§7Poziomy +1 do +3 są płatne"));
         m.items.put(33,"engine");i.setItem(33,icon(Material.PISTON,"§bSilnik "+c.engine+"/3","§7+18% przyspieszenia / poziom","§7+8% prędkości / poziom",c.engine==3?"§aMaksymalny poziom":"§e"+cfg("engine-price",3500,0,1000000)*(c.engine+1)+" PLN"));
-        m.items.put(37,"spoiler");i.setItem(37,icon(Material.IRON_TRAPDOOR,"§bSpoiler",c.spoiler?"§aZałożony — kliknij, aby zdjąć":"§e"+cfg("spoiler-price",800,0,1000000)+" PLN"));
+        if(!c.model.air()&&!c.model.scooter()){m.items.put(37,"spoiler");i.setItem(37,icon(Material.IRON_TRAPDOOR,"§bSpoiler",c.spoiler?"§aZałożony — kliknij, aby zdjąć":"§e"+cfg("spoiler-price",800,0,1000000)+" PLN"));}
         m.items.put(39,"neon");i.setItem(39,icon(Material.SEA_LANTERN,"§bNeon pod autem",c.neon?"§aWłączony — kliknij, aby zdjąć":"§e"+cfg("neon-price",1000,0,1000000)+" PLN"));
+        m.items.put(40,"turbo");
+        i.setItem(40,icon(Material.BLAZE_ROD,"§bDoładowanie "+c.turbo+"/3","§7+12% przyspieszenia / poziom",c.turbo>=3?"§aMAX":"§e"+cfg("turbo-price",6500,0,1000000)*(1+c.turbo)+" PLN"));
+        m.items.put(42,"brakes");
+        i.setItem(42,icon(Material.IRON_INGOT,"§bHamulce "+c.brakes+"/3","§7+20% siły hamowania / poziom",c.brakes>=3?"§aMAX":"§e"+cfg("brakes-price",2500,0,1000000)*(1+c.brakes)+" PLN"));
         m.items.put(41,"color:-1");i.setItem(41,icon(modelIcon(c.model),"§7Lakier fabryczny","§aBezpłatnie"));
         if(m.bay!=null){
             m.items.put(38,"repair");
@@ -656,6 +793,7 @@ public final class CarModule implements Listener {
     }
     private void tune(Player p,Car c,String choice,Interaction bay){
         requireUse(p);requireOwner(p,c);if(bay==null)throw new IllegalArgumentException("Tuning tylko u mechanika.");checkBay(p,bay,c.id);
+        int oldTurbo=c.turbo,oldBrakes=c.brakes,turbo=oldTurbo,brakes=oldBrakes;
         int oldGrip=c.grip,grip=c.grip;int oldColor=c.color,oldExhaust=c.exhaust,oldEngine=c.engine;boolean oldSpoiler=c.spoiler,oldNeon=c.neon;
         int color=oldColor,exhaust=oldExhaust,engine=oldEngine,amount=0;boolean spoiler=oldSpoiler,neon=oldNeon;
         if(choice.startsWith("color:")){
@@ -665,13 +803,19 @@ public final class CarModule implements Listener {
         }else if(choice.equals("grip")||choice.equals("less-grip")){
             if(choice.equals("grip")){if(grip>=3)return;grip++;amount=grip<=0?0:cfg("grip-price",1200,0,1000000);}
             else{if(grip<=-2)return;grip--;}
+        }else if(choice.equals("turbo")){
+            if(turbo>=3)return;
+            amount=cfg("turbo-price",6500,0,1000000)*++turbo;
+        }else if(choice.equals("brakes")){
+            if(brakes>=3)return;
+            amount=cfg("brakes-price",2500,0,1000000)*++brakes;
         }else if(choice.equals("engine")){
             if(engine>=3)return;engine++;amount=cfg("engine-price",3500,0,1000000)*engine;
         }else if(choice.equals("spoiler")){spoiler=!spoiler;amount=spoiler?cfg("spoiler-price",800,0,1000000):0;}
         else if(choice.equals("neon")){neon=!neon;amount=neon?cfg("neon-price",1000,0,1000000):0;}else return;
         if(amount>0)economy.remove(p,amount);
-        c.grip=grip;c.color=color;c.exhaust=exhaust;c.engine=engine;c.spoiler=spoiler;c.neon=neon;
-        try{save();}catch(RuntimeException e){c.grip=oldGrip;c.color=oldColor;c.exhaust=oldExhaust;c.engine=oldEngine;c.spoiler=oldSpoiler;c.neon=oldNeon;if(amount>0)economy.add(p,amount);throw e;}
+        c.brakes=brakes;c.turbo=turbo;c.grip=grip;c.color=color;c.exhaust=exhaust;c.engine=engine;c.spoiler=spoiler;c.neon=neon;
+        try{save();}catch(RuntimeException e){c.brakes=oldBrakes;c.turbo=oldTurbo;c.grip=oldGrip;c.color=oldColor;c.exhaust=oldExhaust;c.engine=oldEngine;c.spoiler=oldSpoiler;c.neon=oldNeon;if(amount>0)economy.add(p,amount);throw e;}
         tell(p,"§aZapisano tuning. §7Koszt: "+amount+" PLN.");p.playSound(p.getLocation(),Sound.BLOCK_ANVIL_USE,.25f,1.3f);
     }
     private void draw(Player p,Menu m){
@@ -682,10 +826,10 @@ public final class CarModule implements Listener {
         for(int border:new int[]{3,5,47,51})i.setItem(border,icon(m.type==Page.TUNE?Material.PURPLE_STAINED_GLASS_PANE:Material.LIGHT_BLUE_STAINED_GLASS_PANE," "));
         if(m.type==Page.TUNE){drawTune(p,m,i);}
         else if(m.type==Page.SHOP){
-            int pos=0;int[] showroom={10,12,14,16,19,21,23,25,28,30,32,34};
+            int pos=0;int[] showroom=SLOTS;
             i.setItem(4,icon(Material.BOOK,"§b§lSALON  §8/  §fOferta","§7Wybierz model, aby zobaczyć cenę.","§7Zakupu dokonasz przy sprzedawcy."));
             for(Model model:Arrays.stream(Model.values()).sorted(Comparator.comparingInt(this::price)).toList())if(available(model)){
-                int slot=showroom[pos++];m.items.put(slot,model.name());i.setItem(slot,icon(modelIcon(model),"§b§l"+model.title,"§8"+(FuelRules.diesel(model)?"DIESEL":"BENZYNA")+"  •  "+model.tank+" L"," ","§7Prędkość  §f"+speed(model)+" km/h","§7Przyspieszenie  §f"+String.format(Locale.ROOT,"%.1f",CarRules.accelerationFor(model,cfg("acceleration-percent",115,50,200)))+" km/h/s"," ",(economy.balance(p)>=price(model)?"§a":"§c")+String.format(Locale.FRANCE,"%,d",price(model))+" PLN","§eLPM  §fKup samochód"));
+                int slot=showroom[pos++];m.items.put(slot,model.name());i.setItem(slot,icon(modelIcon(model),"§b§l"+model.title,"§7Miejsca: §f"+capacity(model),model.air()?"§bOd 50 km/h • Spacja w górę, wzrok w dół":"§7Sterowanie WASD",model.scooter()?"§bElektryczna • bez tankowania":"§8"+(FuelRules.diesel(model)?"DIESEL":"BENZYNA")+"  •  "+model.tank+" L"," ","§7Prędkość  §f"+speed(model)+" km/h","§7Przyspieszenie  §f"+String.format(Locale.ROOT,"%.1f",CarRules.accelerationFor(model,cfg("acceleration-percent",115,50,200)))+" km/h/s"," ",(economy.balance(p)>=price(model)?"§a":"§c")+String.format(Locale.FRANCE,"%,d",price(model))+" PLN","§eLPM  §fKup pojazd"));
             }
             i.setItem(49,icon(Material.CHEST,"§bOtwórz garaż","§7Twoje zakupione auta"));
         }else{
@@ -694,8 +838,8 @@ public final class CarModule implements Listener {
                 Car c=list.get(m.page*SLOTS.length+n);int slot=SLOTS[n];m.items.put(slot,c.id.toString());
                 if(m.type==Page.GARAGE){
                     i.setItem(slot,icon(paint(c),"§b§l"+c.model.title+" §7#"+shortId(c),
-                        "§7Stan §f"+Math.round(c.condition)+"%  §8• §7Paliwo §f"+Math.round(c.fuel)+" L",
-                        active(c)==null?"§aLPM • Przywołaj":"§bNa mapie • /auto park"));
+                        "§7Stan §f"+Math.round(c.condition)+"%  §8• "+(c.model.scooter()?"§bEV":"§7Paliwo §f"+Math.round(c.fuel)+" L"),
+                        active(c)==null?"§aLPM • Przywołaj":"§eLPM • Zaparkuj w garażu"));
                     continue;
                 }
                 i.setItem(slot,icon(paint(c),"§b§l"+c.model.title+" §7#"+shortId(c),
@@ -737,7 +881,7 @@ public final class CarModule implements Listener {
                 Car car=cars.get(UUID.fromString(selected));if(car==null)throw new IllegalArgumentException("Nie ma pojazdu.");
                 if(m.type==Page.ADMIN){
                     if(c==ClickType.LEFT){if(active(car)!=null)park(car.owner,true);}
-                }else{requireOwner(p,car);if(c==ClickType.LEFT&&active(car)==null){spawn(p,car);p.closeInventory();return;}}
+                }else{requireOwner(p,car);if(c==ClickType.LEFT){if(active(car)==null)spawn(p,car);else parkFromGarage(p);p.closeInventory();return;}}
             }
             draw(p,m);p.playSound(p.getLocation(),Sound.UI_BUTTON_CLICK,.3f,1.2f);
         }catch(RuntimeException ex){tell(p,"§c"+ex.getMessage());draw(p,m);}finally{m.pending=false;}});
@@ -841,12 +985,14 @@ public final class CarModule implements Listener {
         List<Option> out=new ArrayList<>();out.add(plugin.booleanOption("cars.push-players","Odpychanie pieszych",true));out.add(plugin.booleanOption("cars.smooth-model","Płynny model auta",true));out.add(plugin.booleanOption("cars.salon-enabled","Salon — otwarty",true));
         out.add(plugin.numberOption("cars.repair-price","Naprawa PLN/%",12,0,100000));
         out.add(plugin.numberOption("cars.acceleration-percent","Przyspieszenie wszystkich aut (%)",115,50,200));
+        out.add(plugin.numberOption("cars.turbo-price","Doładowanie — PLN / poziom",6500,0,1000000));
+        out.add(plugin.numberOption("cars.brakes-price","Hamulce — PLN / poziom",2500,0,1000000));
         out.add(plugin.numberOption("cars.grip-price","Przyczepność — PLN za poziom",1200,0,1000000));out.add(plugin.numberOption("cars.paint-price","Lakier — PLN",350,0,1000000));out.add(plugin.numberOption("cars.exhaust-price","Wydech — PLN",750,0,1000000));out.add(plugin.numberOption("cars.engine-price","Silnik — PLN / poziom",3500,0,1000000));out.add(plugin.numberOption("cars.spoiler-price","Spoiler — PLN",800,0,1000000));out.add(plugin.numberOption("cars.neon-price","Neon — PLN",1000,0,1000000));
         out.add(plugin.numberOption("cars.consumption","Litry / 1000 bloków",16,1,200));out.add(plugin.numberOption("cars.max-owned","Limit aut na gracza",8,1,28));
         out.add(plugin.numberOption("cars.max-active","Limit aktywnych aut",16,1,ACTIVE_CAP));out.add(plugin.numberOption("cars.park-timeout","Auto powraca do garażu po (s)",120,10,1800));
         for(Model model:Model.values()){
             String k="cars.models."+model.key()+".";
-            out.add(plugin.booleanOption(k+"enabled",model.title+" — sprzedaż",true));out.add(plugin.numberOption(k+"price",model.title+" — PLN",model.price,1,100000000));out.add(plugin.numberOption(k+"speed",model.title+" — km/h",model.speed,10,220));
+            out.add(plugin.booleanOption(k+"enabled",model.title+" — sprzedaż",true));out.add(plugin.numberOption(k+"price",model.title+" — PLN",model.price,1,100000000));out.add(plugin.numberOption(k+"speed",model.title+" — km/h",model.speed,10,420));
         }
         return out;
     }
@@ -908,7 +1054,7 @@ public final class CarModule implements Listener {
                     return true;
                 }
                 if(a.length==0){open(p,Page.GARAGE);return true;}
-                if(a.length==1&&a[0].equals("park")){park(p.getUniqueId(),true);return true;}
+                if(a.length==1&&a[0].equals("park")){parkFromGarage(p);return true;}
                 if(a.length==1&&a[0].equals("exit")){if(byEntity(p.getVehicle())!=null)p.leaveVehicle();return true;}
                 if(a.length==1&&a[0].equals("enter")){
                     requireUse(p);Ride r=rides.get(p.getUniqueId());if(r==null)throw new IllegalArgumentException("Najpierw przywołaj auto z garażu.");mount(p,r);return true;

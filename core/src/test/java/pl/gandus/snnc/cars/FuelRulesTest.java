@@ -8,6 +8,7 @@ public class FuelRulesTest {
       if(hits!=chance)throw new AssertionError("chance "+chance);checks++;
     }
     for(CarRules.Model m:CarRules.Model.values()){
+      if(m.scooter()){for(Grade g:Grade.values())if(compatible(m,g))throw new AssertionError("EV");continue;}
       if(compatible(m,Grade.PB95)!=!diesel(m)||compatible(m,Grade.PB98)!=!diesel(m)||compatible(m,Grade.DIESEL)!=diesel(m))throw new AssertionError("fuel compatibility "+m);
       if(amount(m.tank,m.tank)!=0||amount(0,m.tank)!=1||Math.abs(amount(m.tank-.2,m.tank)-.2)>.00001)throw new AssertionError("tank limit");
       checks+=6;

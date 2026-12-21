@@ -64,11 +64,11 @@ public final class BankModule implements Listener {
         Screen s=screen(p,h);
         if(k<=9||k==11){
             int amount=s.amount*10+(k==11?0:k);
-            if(amount>1000)throw new IllegalArgumentException("Maksymalny nominał to 1000 PLN. Wciśnij C.");
+            if(amount>36000)throw new IllegalArgumentException("Maksymalna wypłata to 36 000 PLN. Wciśnij C.");
             s.amount=amount;
         }else if(k==10)s.amount=0;
         else if(k==12){
-            if(!BankTransactions.DENOMINATIONS.contains(s.amount))throw new IllegalArgumentException("Wybierz nominał "+BankTransactions.DENOMINATIONS+" PLN.");
+
             withdraw(p,s.amount);s.amount=0;Terminal.dispense(p,h,plugin);
         }else if(k==13)deposit(p,false);
         else if(k==14)msg(p,"§fNominały: §b"+BankTransactions.DENOMINATIONS+" PLN");
@@ -177,19 +177,32 @@ public final class BankModule implements Listener {
         history.add(p.getUniqueId(),delta,balance);
         plugin.getLogger().info("ATM "+p.getName()+" "+delta+" PLN; saldo="+balance);
     }
+    private static final List<Integer> NOTE_SLOTS=List.of(10,11,12,13,14,15,16,20,21,23);
     private void withdraw(Player p,int amount){
         requireNear(p);
-        int slot=p.getInventory().firstEmpty();
-        if(slot<0||slot>=36)throw new IllegalArgumentException("Brak wolnego miejsca w ekwipunku.");
-        BankTransactions.Store s=store(p);
-        BankTransactions.Note n;
-        do { n=new BankTransactions.Note(UUID.randomUUID().toString().replace("-",""),amount); } while(s.value(n.serial())!=null);
-        ItemStack note=banknote(n);int before=s.balance();
-        BankTransactions.issue(s,n);
-        try {p.getInventory().setItem(slot,note);}
-        catch(RuntimeException e){BankTransactions.cancelIssue(s,n,before);throw e;}
+        var values=BankTransactions.split(amount);
+        var inv=p.getInventory();
+        List<Integer> free=new ArrayList<>();
+        for(int slot=0;slot<36;slot++){
+            ItemStack item=inv.getItem(slot);
+            if(item==null||item.getType().isAir())free.add(slot);
+        }
+        if(values.size()>36)throw new IllegalArgumentException("Za dużo banknotów. Podziel wypłatę.");
+        if(free.size()<values.size())throw new IllegalArgumentException("Potrzebujesz "+values.size()+" wolnych miejsc.");
+        var ledger=store(p);
+        List<BankTransactions.Note> notes=new ArrayList<>();
+        for(int v:values)notes.add(new BankTransactions.Note(UUID.randomUUID().toString().replace("-",""),v));
+        List<ItemStack> items=new ArrayList<>();
+        for(var note:notes)items.add(banknote(note));
+        BankTransactions.issueBatch(ledger,notes,()->{
+            try{for(int j=0;j<items.size();j++)inv.setItem(free.get(j),items.get(j));}
+            catch(RuntimeException e){
+                for(int j=0;j<items.size();j++)if(items.get(j).equals(inv.getItem(free.get(j))))inv.clear(free.get(j));
+                throw e;
+            }
+        });
         record(p,"-"+amount);
-        msg(p,"§aWypłacono banknot §f"+amount+" PLN§a. Saldo: §f"+s.balance()+" PLN");
+        msg(p,"§aWypłacono §f"+amount+" PLN §7("+notes.size()+" szt.) §aSaldo: §f"+ledger.balance()+" PLN");
         feedback(p,amount,false);
     }
     private void deposit(Player p,boolean all){
@@ -263,7 +276,7 @@ public final class BankModule implements Listener {
         int j=0;
         for(int amount:BankTransactions.DENOMINATIONS){
             boolean enough=economy.balance(p)>=amount;
-            i.setItem(10+j++,item(enough?Material.PAPER:Material.RED_STAINED_GLASS_PANE,"§b§l"+amount+" PLN",
+            i.setItem(NOTE_SLOTS.get(j++),item(enough?Material.PAPER:Material.RED_STAINED_GLASS_PANE,"§b§l"+amount+" PLN",
                 enough?"§7Kliknij, aby wypłacić":"§cZa małe saldo","§8Otrzymasz unikatowy banknot."));
         }
         i.setItem(22,item(Material.HOPPER,"§a§lWPŁATA","§7Banknot z głównej ręki"));
@@ -289,7 +302,7 @@ public final class BankModule implements Listener {
             action(p,()->{
                 requireNear(p);
                 if(m.history){if(slot==49)m.history=false;}
-                else if(slot>=10&&slot<=16)withdraw(p,BankTransactions.DENOMINATIONS.get(slot-10));
+                else if(NOTE_SLOTS.contains(slot))withdraw(p,BankTransactions.DENOMINATIONS.get(NOTE_SLOTS.indexOf(slot)));
                 else switch(slot){case 22->deposit(p,false);case 28->deposit(p,true);case 31->m.history=true;case 34->giveCard(p);default->{}}
             });
             if(p.getOpenInventory().getTopInventory().getHolder()==m){
